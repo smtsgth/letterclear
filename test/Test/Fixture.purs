@@ -1,0 +1,63 @@
+-- | テストで使う小さな部品。
+module Test.Fixture
+  ( boardOf
+  , failLeft
+  , readSources
+  , setupWith
+  , shipped
+  ) where
+
+import Prelude
+
+import Core.Board (Board)
+import Core.Config (Config, Sources, Tiles, configPaths, parseConfig)
+import Core.Dictionary (parse)
+import Core.Game (Setup)
+import Data.Array ((!!))
+import Data.Array as Array
+import Data.Either (Either, either)
+import Data.Maybe (Maybe(..), maybe)
+import Data.String (joinWith)
+import Data.String.CodePoints as String
+import Effect.Aff (Aff)
+import Effect.Class (class MonadEffect, liftEffect)
+import Effect.Exception (throw)
+import Node.Encoding (Encoding(..))
+import Node.FS.Sync (readTextFile)
+
+-- | 同梱している設定ファイルの中身。
+readSources :: Aff Sources
+readSources = liftEffect ado
+  rules <- read configPaths.rules
+  tiles <- read configPaths.tiles
+  ui <- read configPaths.ui
+  text <- read configPaths.text
+  dictionary <- read configPaths.dictionary
+  in { rules, tiles, ui, text, dictionary }
+  where
+  read path = readTextFile UTF8 ("public/" <> path)
+
+shipped :: Aff Config
+shipped = readSources >>= parseConfig >>> failLeft
+
+failLeft :: forall m e a. MonadEffect m => Show e => Either e a -> m a
+failLeft = either (liftEffect <<< throw <<< show) pure
+
+setupWith :: Tiles -> Config -> Array String -> Aff Setup
+setupWith tiles config list = do
+  dictionary <- failLeft (parse tiles (joinWith "\n" list))
+  pure { rules: config.rules, settings: config.rules.defaults, tiles, dictionary }
+
+-- | 上の段から順に書いた文字で盤面を作る。空きは「.」で書く。
+boardOf :: Array String -> Board
+boardOf lines =
+  { rows: Array.length lines
+  , columns: Array.range 0 (width - 1) <#> \column ->
+      Array.catMaybes (Array.mapWithIndex (tile column) (Array.reverse lines))
+  }
+  where
+  width = maybe 0 String.length (Array.head lines)
+
+  tile column row line = case map String.singleton (String.toCodePointArray line) !! column of
+    Just letter | letter /= "." -> Just { id: row * width + column, letter }
+    _ -> Nothing

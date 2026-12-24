@@ -1,0 +1,8 @@
+{
+  "vanishMs": 260,
+  "fallMs": 300,
+  "shakeMs": 300,
+  "minTilePx": 48,
+  "maxTilePx": 80,
+  "hitRadius": 0.44
+}

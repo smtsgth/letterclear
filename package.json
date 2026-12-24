@@ -1,0 +1,22 @@
+{
+  "name": "letterclear",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "dev": "spago build && vite",
+    "build": "spago build && vite build",
+    "test": "spago test",
+    "e2e": "playwright test",
+    "format": "purs-tidy format-in-place \"src/**/*.purs\" \"test/**/*.purs\"",
+    "format:check": "purs-tidy check \"src/**/*.purs\" \"test/**/*.purs\""
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "purescript": "0.15.17",
+    "purs-tidy": "0.11.1",
+    "spago": "1.0.6",
+    "vite": "8.4.6"
+  }
+}

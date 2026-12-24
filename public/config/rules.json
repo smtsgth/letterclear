@@ -1,0 +1,23 @@
+{
+  "defaults": {
+    "timeLimitSeconds": null,
+    "refill": 30,
+    "board": { "columns": 5, "rows": 6 },
+    "minWordLength": 2,
+    "hints": 3
+  },
+  "choices": {
+    "timeLimitSeconds": [null, 60, 120, 180, 300],
+    "refill": [0, 30, 70, "unlimited"],
+    "board": [
+      { "columns": 4, "rows": 4 },
+      { "columns": 5, "rows": 5 },
+      { "columns": 5, "rows": 6 }
+    ],
+    "minWordLength": [2, 3],
+    "hints": [0, 3, "unlimited"]
+  },
+  "maxWordLength": 8,
+  "score": { "exponent": 2, "coefficient": 10 },
+  "allowRepeatedWords": false
+}

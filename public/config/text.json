@@ -1,0 +1,15 @@
+{
+  "title": "letterclear",
+  "score": "{points}点",
+  "wordCount": "{count}語",
+  "refillLeft": "補充 残り{count}個",
+  "refillUnlimited": "補充 無制限",
+  "restart": "最初から",
+  "guide": "となり合う駒をなぞって、単語を作ってください",
+  "made": "「{word}」 +{points}点",
+  "notInDictionary": "「{word}」は辞書にありません",
+  "alreadyUsed": "「{word}」は使用済みです",
+  "tooShort": "{count}文字以上でつないでください",
+  "tooLong": "{count}文字以内でつないでください",
+  "invalidPath": "その順にはつなげません"
+}
