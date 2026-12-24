@@ -45,7 +45,7 @@ ul{margin:0;padding-left:1.3em}#list{line-height:1.9}
 </head>
 <body>
 <main>
-<header><h1>もじ駒くずし</h1><p><span id="left">0語</span><br><span id="score">0</span>点</p></header>
+<header><h1>もじ駒くずし</h1><p><span id="left">補充 残り30枚</span><br><span id="score">0</span>点</p></header>
 <div id="word"></div>
 <div id="msg" role="status"></div>
 <div id="board"><div id="field"></div>
@@ -57,7 +57,7 @@ ul{margin:0;padding-left:1.3em}#list{line-height:1.9}
 <li>となり合う駒(縦、横、斜め)をなぞって、2文字以上の単語を作ります。指を離すと判定します。</li>
 <li>なぞる途中で一つ前の駒に戻ると、選んだ駒を取り消せます。</li>
 <li>小さい文字は大きい駒で兼ねます。「き・や・べ・つ」で「きゃべつ」です。</li>
-<li>単語ができると駒が消え、上の駒が落ちます。消えた分だけ、新しい駒が上から出ます。</li>
+<li>単語ができると駒が消え、上の駒が落ちます。消えた分だけ、新しい駒が上から出ます。補充は30枚までです。</li>
 <li>得点は、文字数の2乗×10点です。長い単語ほど得です。</li>
 <li>同じ単語は、1回のプレイで1度だけ使えます。</li>
 <li>作れる単語がなくなったら終わりです。制限時間はありません。</li>
@@ -68,6 +68,7 @@ ul{margin:0;padding-left:1.3em}#list{line-height:1.9}
 {
 // ===== ルールの調整はここ(盤の大きさを変えるときは CSS の 5 と 6 も合わせる) =====
 const COLS = 5, ROWS = 6, MIN_LENGTH = 2;
+const STOCK = 30; // 補充に使える駒の数(最初の30枚は別)
 const ENOUGH = 5; // 最初の盤で、少なくともこの数の単語が作れるようにする
 const points = n => n * n * 10;
 
@@ -106,18 +107,25 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 const near = (a, b) => Math.abs(a.c - b.c) < 2 && Math.abs(a.r - b.r) < 2;
 
 // ===== 駒の補充 =====
-// 空いた分を上に足す。wanted を渡すと、作れる単語がその数になるまで足す駒を引き直す。
 let nextId = 0;
-function refill(cols, wanted = 0) {
-  let best, most = -1;
-  for (let i = 0; i < (wanted ? 40 : 1) && most < wanted; i++) {
-    const made = cols.map(col => [...col, ...Array.from({ length: ROWS - col.length }, () => ({ id: nextId++, ch: pick(LETTERS) }))]);
-    const n = wanted ? possible(made, []).length : 0;
-    if (n > most) { best = made; most = n; }
+const draft = () => ({ id: nextId++, ch: pick(LETTERS) });
+// 最初の盤。作れる単語が ENOUGH 個になるまで引き直す。
+function deal() {
+  for (;;) {
+    const cols = Array.from({ length: COLS }, () => Array.from({ length: ROWS }, draft));
+    if (possible(cols, []).length >= ENOUGH) return cols;
   }
-  return best;
 }
-const EMPTY = Array.from({ length: COLS }, () => []);
+// 空いた升を、低い段から順に count 枚まで埋める。
+function refill(cols, count) {
+  const made = cols.map(col => [...col]);
+  for (; count > 0; count--) {
+    const low = made.reduce((a, b) => b.length < a.length ? b : a);
+    if (low.length >= ROWS) break;
+    low.push(draft());
+  }
+  return made;
+}
 
 // ===== 判定 =====
 const cells = cols => cols.flatMap((col, c) => col.map((t, r) => ({ ...t, c, r })));
@@ -140,7 +148,7 @@ const remove = (cols, ids) => cols.map(col => col.filter(t => !ids.includes(t.id
 const $ = id => document.getElementById(id), board = $('board'), els = new Map();
 let s = null, path = [], hint = null, dragging = false;
 function start() {
-  s = { cols: refill(EMPTY, ENOUGH), score: 0, used: [] };
+  s = { cols: deal(), stock: STOCK, score: 0, used: [] };
   $('cover').hidden = true;
   reset('駒をなぞって単語を作ってください');
 }
@@ -176,7 +184,7 @@ function draw() {
   board.offsetWidth; // 落ちる前の位置を確定させる
   for (const t of all) place(els.get(t.id), t.c, t.r);
   mark();
-  $('left').textContent = `${s.used.length}語`; $('score').textContent = s.score;
+  $('left').textContent = `補充 残り${s.stock}枚`; $('score').textContent = s.score;
   $('hint').disabled = $('quit').disabled = false;
 }
 function mark() {
@@ -215,9 +223,11 @@ function judge() {
   }
   s.used.push(word);
   s.score += points(word.length);
-  s.cols = refill(remove(s.cols, path.map(t => t.id)));
+  s.cols = refill(remove(s.cols, path.map(t => t.id)), s.stock);
+  s.stock = Math.max(0, s.stock - word.length);
   reset(`「${SPELL.get(word)}」 +${points(word.length)}点`);
-  if (!possible(s.cols, s.used).length) finish('作れる単語がなくなりました');
+  if (!cells(s.cols).length) finish('駒を使い切りました');
+  else if (!possible(s.cols, s.used).length) finish('作れる単語がなくなりました');
 }
 function showHint() {
   const found = pick(possible(s.cols, s.used));
@@ -242,7 +252,7 @@ $('count').textContent = WORDS.length;
 $('list').textContent = [...SPELL.values()].sort((a, b) => a.localeCompare(b, 'ja')).join(' ');
 
 // claude.ai 上で公開したページが更新されたとき、途中のプレイを引き継ぐ。ほかの場所では何もしない。
-const hot = window.claude?.hot, boot = data => { if (data?.used) { s = data; nextId = 1 + Math.max(...cells(s.cols).map(t => t.id)); $('cover').hidden = true; reset('続きから遊べます'); } else menu('もじ駒くずし', '単語を作れなくなるまで、得点を伸ばします'); };
+const hot = window.claude?.hot, boot = data => { if (data?.used) { s = { stock: STOCK, ...data }; nextId = 1 + Math.max(...cells(s.cols).map(t => t.id)); $('cover').hidden = true; reset('続きから遊べます'); } else menu('もじ駒くずし', '単語を作れなくなるまで、得点を伸ばします'); };
 hot?.snapshot?.(() => s);
 hot?.ready ? hot.ready(boot) : boot(hot?.data);
 }
