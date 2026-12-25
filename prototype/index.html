@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>もじ駒くずし</title>
+<meta name="claude:search" content="ひらがなの駒をなぞって単語を作り、得点を競う単語パズルの試作。消えた分だけ新しい駒が上から落ちる。朱色の盆に木の盤と将棋の駒の形をした文字駒が並ぶ。作れる単語がなくなったら終わる。ワードサーチや文字つなぎに似たゲーム。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Yuji+Syuku&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#7d1a22;--deep:#591017;--ink:#fff3dc;--wood:#c98d3d;--line:#8a5a1d;--koma:#f4d99c;--edge:#b98238;--sumi:#24150c;--ai:#174a7c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.5 "Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",sans-serif}
+main{--w:min(100vw - 32px,440px,(100vh - 330px)*5/6);--cell:calc(var(--w)/5);width:max(var(--w),min(100vw - 32px,360px));margin:auto;padding:16px 0 28px}
+header{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:12px}
+h1{font:400 32px/1.05 "Yuji Syuku","Hiragino Mincho ProN","Yu Mincho",serif;margin:0}
+header p{margin:0;font-size:15px;text-align:right;font-variant-numeric:tabular-nums}
+#word{height:56px;display:grid;place-items:center;font:400 34px/1 "Yuji Syuku","Hiragino Mincho ProN","Yu Mincho",serif;background:var(--deep);border-radius:6px}
+#msg{min-height:48px;margin:8px 0;text-align:center;font-size:15px;display:grid;place-items:center}
+#board{position:relative;width:var(--w);height:calc(var(--cell)*6);margin:auto;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;border-radius:3px;
+background:repeating-linear-gradient(90deg,#0000 0 calc(var(--cell) - 1px),var(--line) 0 var(--cell)),repeating-linear-gradient(#0000 0 calc(var(--cell) - 1px),var(--line) 0 var(--cell)),linear-gradient(100deg,#d8a04e,var(--wood));box-shadow:0 0 0 8px #a86f28,0 14px 0 8px var(--deep)}
+#field{position:absolute;inset:0;overflow:hidden}
+.koma{position:absolute;left:0;bottom:0;width:var(--cell);height:var(--cell);transition:transform .28s cubic-bezier(.5,0,.8,1);display:grid;place-items:center;pointer-events:none;color:var(--sumi);font:400 calc(var(--cell)*.46)/1 "Yuji Syuku","Hiragino Mincho ProN","Yu Mincho",serif}
+.koma::before,.koma::after{content:"";position:absolute;inset:6% 8% 8%;clip-path:polygon(50% 0,87% 15%,100% 100%,0 100%,13% 15%);background:var(--edge);z-index:-1}
+.koma::after{inset:6% 9% 13%;background:linear-gradient(110deg,#fbe8ba,var(--koma) 60%)}
+.koma{isolation:isolate}
+.koma b{font-weight:400;padding-top:10%}
+.koma.on{color:#fff}.koma.on::after{background:var(--ai)}.koma.on::before{background:#0b2947}
+.koma.hint::after{background:#ff9d7a}
+.koma.gone b,.koma.gone::before,.koma.gone::after{animation:gone .26s forwards}
+@keyframes gone{to{transform:scale(.2);opacity:0}}
+#board.bad .on{animation:bad .25s}
+@keyframes bad{25%{margin-left:-5px}75%{margin-left:5px}}
+#cover{position:absolute;inset:0;z-index:2;display:grid;align-content:center;gap:12px;padding:16px;background:var(--deep);text-align:center;touch-action:auto;cursor:default}
+#cover[hidden]{display:none}#cover p{margin:0;white-space:pre-line;max-height:11em;overflow:auto;font-size:15px;overflow-wrap:anywhere}
+#result{font:400 34px/1.2 "Yuji Syuku","Hiragino Mincho ProN","Yu Mincho",serif}
+nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:34px}
+button{min-height:46px;border:0;border-radius:6px;background:var(--ink);color:var(--deep);font:700 15px/1.2 inherit;font-family:inherit;padding:4px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,summary:focus-visible{outline:3px solid #fff;outline-offset:2px}
+details{margin-top:14px}summary{min-height:44px;display:flex;align-items:center;cursor:pointer;text-decoration:underline;text-underline-offset:4px}
+ul{margin:0;padding-left:1.3em}#list{line-height:1.9}
+@media(prefers-reduced-motion:reduce){.koma{transition:none}.koma.gone *,.koma.gone::before,.koma.gone::after,#board.bad .on{animation-duration:.01s}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>もじ駒くずし</h1><p><span id="left">補充 残り30枚</span><br><span id="score">0</span>点</p></header>
+<div id="word"></div>
+<div id="msg" role="status"></div>
+<div id="board"><div id="field"></div>
+<div id="cover"><div id="result"></div><p id="detail"></p><button id="play">始める</button></div></div>
+<nav>
+<button id="hint">ヒント</button><button id="quit">やめる</button>
+</nav>
+<details><summary>遊び方(仮のルール)</summary><ul>
+<li>となり合う駒(縦、横、斜め)をなぞって、2文字以上の単語を作ります。指を離すと判定します。</li>
+<li>なぞる途中で一つ前の駒に戻ると、選んだ駒を取り消せます。</li>
+<li>小さい文字は大きい駒で兼ねます。「き・や・べ・つ」で「きゃべつ」です。</li>
+<li>単語ができると駒が消え、上の駒が落ちます。消えた分だけ、新しい駒が上から出ます。補充は30枚までです。</li>
+<li>得点は、文字数の2乗×10点です。長い単語ほど得です。</li>
+<li>同じ単語は、1回のプレイで1度だけ使えます。</li>
+<li>作れる単語がなくなったら終わりです。制限時間はありません。</li>
+</ul></details>
+<details><summary>使える単語を見る(<span id="count"></span>語)</summary><div id="list"></div></details>
+</main>
+<script>
+{
+// ===== ルールの調整はここ(盤の大きさを変えるときは CSS の 5 と 6 も合わせる) =====
+const COLS = 5, ROWS = 6, MIN_LENGTH = 2;
+const STOCK = 30; // 補充に使える駒の数(最初の30枚は別)
+const ENOUGH = 5; // 最初の盤で、少なくともこの数の単語が作れるようにする
+const points = n => n * n * 10;
+
+// 試作用の仮の単語リスト。濁点と半濁点は別の文字、小さい文字は大きい文字の駒で兼ねる。
+const LIST = `
+あめ いぬ ねこ とり うし うま さる くま しか かめ かに えび たこ いか さめ はち あり せみ
+やま かわ うみ そら ほし つき くも ゆき かぜ もり いけ しま いし すな つち ひと みみ はな くち
+あし かた くび うで ゆび かみ かお むね こし いえ まど かぎ はこ いす つくえ ほん かさ くつ ふく
+ぼうし めがね とけい かばん さいふ てがみ きって はさみ えんぴつ けしごむ ふでばこ のり いと はり
+ごはん みそ しお さとう しょうゆ たまご にく さかな やさい くだもの りんご みかん ぶどう もも なし
+かき いちご すいか めろん ばなな きうい れもん いも まめ なす きのこ たけのこ にんじん だいこん はくさい
+きゃべつ とまと きゅうり かぼちゃ ごぼう れんこん たまねぎ ねぎ すし そば うどん もち おにぎり てんぷら
+みず おちゃ こめ なべ さら はし ちゃわん こっぷ やかん ほうちょう まないた
+きつね たぬき うさぎ ねずみ りす ぞう きりん らいおん とら ぱんだ こあら ひつじ やぎ ぶた にわとり ひよこ
+すずめ からす つばめ はと たか わし ふくろう ぺんぎん あひる かえる へび とかげ くじら いるか まぐろ さんま
+いわし さけ たい ふぐ くらげ ちょう とんぼ かまきり ばった ほたる てんとうむし かぶとむし
+さくら うめ まつ たけ すぎ もみじ ひまわり あさがお ばら ゆり きく すみれ たんぽぽ つばき くさ はっぱ
+はる なつ あき ふゆ あさ ひる よる きのう きょう あした いま むかし じかん たいよう にじ かみなり あらし
+くるま でんしゃ ふね ひこうき じてんしゃ ばす えき みち はしら さか まち むら くに みなと くうこう
+がっこう せんせい せいと ともだち かぞく ちち はは あに あね おとうと いもうと こども おとな おとこ おんな
+えいが おんがく うた おどり しゃしん えほん まんが にんぎょう おもちゃ つみき けん こま たこあげ すごろく
+あか あお きいろ しろ くろ みどり むらさき ちゃいろ いろ かたち まる しかく さんかく
+みぎ ひだり うえ した まえ うしろ なか そと きた みなみ にし ひがし
+ゆめ こころ ちから こえ なまえ ことば もじ たんご はなし うそ ひみつ しごと やすみ まつり はなび たび
+でんわ てれび らじお かがみ たんす ふとん まくら もうふ かーてん ろうそく でんき はしご かなづち のこぎり
+いなか かいだん にわ いど とびら やね かべ ゆか はたけ たんぼ すいぞくかん としょかん びょういん こうえん
+くすり いしゃ ねつ かぜぐすり はみがき せっけん たおる おふろ しつもん こたえ てすと しゅくだい
+さむらい にんじゃ おに てんぐ かっぱ おばけ しろくま おしろ たから じしゃく ちず
+`.trim().split(/\s+/).filter(w => /^[ぁ-ん]+$/.test(w));
+const enlarge = w => w.replace(/[ぁぃぅぇぉっゃゅょゎ]/g, c => String.fromCharCode(c.charCodeAt(0) + 1));
+const SPELL = new Map(LIST.map(w => [enlarge(w), w])); // 駒の並び → 表示するつづり
+const WORDS = [...SPELL.keys()];
+const LETTERS = WORDS.join(''); // ここから選ぶので、単語によく出る文字ほど出やすい
+
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const near = (a, b) => Math.abs(a.c - b.c) < 2 && Math.abs(a.r - b.r) < 2;
+
+// ===== 駒の補充 =====
+let nextId = 0;
+const draft = () => ({ id: nextId++, ch: pick(LETTERS) });
+// 最初の盤。作れる単語が ENOUGH 個になるまで引き直す。
+function deal() {
+  for (;;) {
+    const cols = Array.from({ length: COLS }, () => Array.from({ length: ROWS }, draft));
+    if (possible(cols, []).length >= ENOUGH) return cols;
+  }
+}
+// 空いた升を、低い段から順に count 枚まで埋める。
+function refill(cols, count) {
+  const made = cols.map(col => [...col]);
+  for (; count > 0; count--) {
+    const low = made.reduce((a, b) => b.length < a.length ? b : a);
+    if (low.length >= ROWS) break;
+    low.push(draft());
+  }
+  return made;
+}
+
+// ===== 判定 =====
+const cells = cols => cols.flatMap((col, c) => col.map((t, r) => ({ ...t, c, r })));
+function findWord(word, all) {
+  const walk = path => {
+    if (path.length === word.length) return path;
+    for (const t of all)
+      if (t.ch === word[path.length] && !path.includes(t) && (!path.length || near(path[path.length - 1], t))) {
+        const found = walk([...path, t]);
+        if (found) return found;
+      }
+    return null;
+  };
+  return walk([]);
+}
+const possible = (cols, used) => { const all = cells(cols); return WORDS.filter(w => !used.includes(w)).map(w => findWord(w, all)).filter(Boolean); };
+const remove = (cols, ids) => cols.map(col => col.filter(t => !ids.includes(t.id)));
+
+// ===== 画面 =====
+const $ = id => document.getElementById(id), board = $('board'), els = new Map();
+let s = null, path = [], hint = null, dragging = false;
+function start() {
+  s = { cols: deal(), stock: STOCK, score: 0, used: [] };
+  $('cover').hidden = true;
+  reset('駒をなぞって単語を作ってください');
+}
+function finish(reason) {
+  const { score, used } = s, key = 'mojikoma-best';
+  let best = 0;
+  try { best = +localStorage.getItem(key) || 0; if (score > best) localStorage.setItem(key, score); } catch {}
+  s = null;
+  menu(`${score}点`, `${reason}\n${used.length}語。${score > best ? '自己最高です' : `自己最高は${best}点`}${used.length ? '\n' + used.map(w => SPELL.get(w)).join(' ') : ''}`, 'もう一度');
+}
+function menu(title, detail, label = '始める') {
+  path = []; hint = null; dragging = false; mark(); say('');
+  $('play').textContent = label;
+  $('result').textContent = title; $('detail').textContent = detail;
+  $('hint').disabled = $('quit').disabled = true; $('cover').hidden = false;
+}
+function reset(text) { path = []; hint = null; dragging = false; draw(); say(text); }
+function say(text) { $('msg').textContent = text; }
+
+function draw() {
+  const all = cells(s.cols), alive = new Set(all.map(t => t.id));
+  for (const [id, el] of els) if (!alive.has(id)) {
+    els.delete(id); el.classList.remove('on', 'hint'); el.classList.add('gone'); setTimeout(() => el.remove(), 280);
+  }
+  const place = (el, c, r) => { el.style.transform = `translate(${c * 100}%,${-r * 100}%)`; };
+  const added = all.filter(t => !els.has(t.id));
+  for (const t of added) {
+    const el = document.createElement('div'), b = document.createElement('b');
+    el.className = 'koma'; b.textContent = t.ch; el.append(b);
+    place(el, t.c, t.r + added.filter(a => a.c === t.c).length); // 盤の上の外から落とす
+    $('field').append(el); els.set(t.id, el);
+  }
+  board.offsetWidth; // 落ちる前の位置を確定させる
+  for (const t of all) place(els.get(t.id), t.c, t.r);
+  mark();
+  $('left').textContent = `補充 残り${s.stock}枚`; $('score').textContent = s.score;
+  $('hint').disabled = $('quit').disabled = false;
+}
+function mark() {
+  for (const [id, el] of els) {
+    el.classList.toggle('on', path.some(t => t.id === id));
+    el.classList.toggle('hint', hint === id);
+  }
+  $('word').textContent = path.map(t => t.ch).join('');
+}
+
+function tileAt(e) {
+  const box = board.getBoundingClientRect(), size = box.width / COLS;
+  const x = (e.clientX - box.left) / size, y = (box.bottom - e.clientY) / size;
+  const c = Math.floor(x), r = Math.floor(y);
+  // 斜めになぞりやすいよう、升の角は反応させない
+  if (Math.hypot(x - c - .5, y - r - .5) > .44) return null;
+  return cells(s.cols).find(t => t.c === c && t.r === r);
+}
+function trace(e) {
+  const t = tileAt(e);
+  if (!t) return;
+  if (path.length > 1 && path[path.length - 2].id === t.id) path.pop();
+  else if (!path.some(p => p.id === t.id) && (!path.length || near(path[path.length - 1], t))) path.push(t);
+  mark();
+}
+function judge() {
+  dragging = false;
+  const word = path.map(t => t.ch).join('');
+  if (word.length < MIN_LENGTH) { path = []; mark(); return; }
+  if (!SPELL.has(word) || s.used.includes(word)) {
+    say(SPELL.has(word) ? `「${SPELL.get(word)}」はもう使いました` : `「${word}」は仮の単語リストにありません`);
+    board.classList.add('bad');
+    const missed = path;
+    setTimeout(() => { board.classList.remove('bad'); if (path === missed) { path = []; mark(); } }, 260);
+    return;
+  }
+  s.used.push(word);
+  s.score += points(word.length);
+  s.cols = refill(remove(s.cols, path.map(t => t.id)), s.stock);
+  s.stock = Math.max(0, s.stock - word.length);
+  reset(`「${SPELL.get(word)}」 +${points(word.length)}点`);
+  if (!cells(s.cols).length) finish('駒を使い切りました');
+  else if (!possible(s.cols, s.used).length) finish('作れる単語がなくなりました');
+}
+function showHint() {
+  const found = pick(possible(s.cols, s.used));
+  if (!found) return;
+  hint = found[0].id;
+  say(`色の付いた駒から始まる${found.length}文字の単語があります`);
+  mark();
+}
+
+board.addEventListener('pointerdown', e => {
+  if (!s || dragging || e.button) return;
+  e.preventDefault(); board.setPointerCapture(e.pointerId);
+  dragging = true; path = []; hint = null; trace(e);
+});
+board.addEventListener('pointermove', e => { if (dragging) for (const p of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) trace(p); });
+board.addEventListener('pointerup', () => dragging && judge());
+board.addEventListener('pointercancel', () => { dragging = false; path = []; mark(); });
+$('quit').onclick = () => finish('途中でやめました');
+$('play').onclick = start;
+$('hint').onclick = showHint;
+$('count').textContent = WORDS.length;
+$('list').textContent = [...SPELL.values()].sort((a, b) => a.localeCompare(b, 'ja')).join(' ');
+
+// claude.ai 上で公開したページが更新されたとき、途中のプレイを引き継ぐ。ほかの場所では何もしない。
+const hot = window.claude?.hot, boot = data => { if (data?.used) { s = { stock: STOCK, ...data }; nextId = 1 + Math.max(...cells(s.cols).map(t => t.id)); $('cover').hidden = true; reset('続きから遊べます'); } else menu('もじ駒くずし', '単語を作れなくなるまで、得点を伸ばします'); };
+hot?.snapshot?.(() => s);
+hot?.ready ? hot.ready(boot) : boot(hot?.data);
+}
+</script>
+</body>
+</html>
