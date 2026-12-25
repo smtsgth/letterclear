@@ -20,6 +20,7 @@ import Data.Either (Either(..), either)
 import Data.Foldable (maximum, minimum, sum)
 import Data.Int as Int
 import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Set as Set
 import Data.String (joinWith)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
@@ -57,6 +58,7 @@ main = do
       , settings: config.rules.defaults { control = control }
       , tiles: config.tiles
       , dictionary
+      , easy: Set.empty
       }
     results = map (\seed -> run (Game.start setup seed) (fromSeed (seed + 1))) (Array.range first (first + count - 1))
   log ("終わった回数 " <> show (Array.length (Array.filter _.ended results)) <> "/" <> show count)

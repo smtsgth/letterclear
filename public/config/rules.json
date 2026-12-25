@@ -25,5 +25,6 @@
   },
   "maxWordLength": 8,
   "score": { "exponent": 2, "coefficient": 10 },
-  "allowRepeatedWords": false
+  "allowRepeatedWords": false,
+  "recordCount": 5
 }

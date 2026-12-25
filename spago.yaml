@@ -4,6 +4,7 @@ package:
     - aff
     - affjax
     - affjax-web
+    - argonaut-codecs
     - argonaut-core
     - arrays
     - bifunctors
@@ -16,12 +17,15 @@ package:
     - foldable-traversable
     - foreign-object
     - halogen
+    - halogen-subscriptions
     - http-methods
     - integers
+    - js-date
     - maybe
     - node-buffer
     - node-fs
     - node-process
+    - now
     - numbers
     - ordered-collections
     - prelude
@@ -33,6 +37,7 @@ package:
     - web-dom
     - web-events
     - web-html
+    - web-storage
     - web-uievents
   build:
     strict: true

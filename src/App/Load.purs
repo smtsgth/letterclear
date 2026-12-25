@@ -17,9 +17,12 @@ import Core.Dictionary as Dictionary
 import Data.Array as Array
 import Data.Bifunctor (lmap)
 import Data.Either (Either(..))
+import Data.Set (Set)
+import Data.Set as Set
+import Data.String (Pattern(..), split)
 import Effect.Aff (Aff)
 
-type Loaded = { config :: Config, dictionary :: Dictionary }
+type Loaded = { config :: Config, dictionary :: Dictionary, easy :: Set String }
 
 -- | 失敗したら、画面に出す文を返す。足りない値を黙って補うことはしない。
 load :: Aff (Either (Array String) Loaded)
@@ -33,7 +36,8 @@ load = runExceptT do
   let path = config.dictionary.wordList
   source <- fetch path
   dictionary <- except (lmap (\e -> [ path <> " の " <> Dictionary.describeError e ]) (Dictionary.parse config.tiles source))
-  pure { config, dictionary }
+  easy <- Set.fromFoldable <<< Array.filter (_ /= "") <<< split (Pattern "\n") <$> fetch config.dictionary.easyWordList
+  pure { config, dictionary, easy }
   where
   except :: forall a. Either (Array String) a -> ExceptT (Array String) Aff a
   except = ExceptT <<< pure

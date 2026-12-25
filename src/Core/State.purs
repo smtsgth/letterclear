@@ -16,29 +16,34 @@ module Core.State
 import Prelude
 
 import Core.Board (Board, Supply, Tile)
-import Core.Config (Rules, Score, Settings, Tiles, minWordLength)
+import Core.Config (Amount, Rules, Score, Settings, Tiles, minWordLength)
 import Core.Dictionary (Dictionary, contains)
 import Core.Path (PathProblem)
 import Data.Array as Array
 import Data.Either (Either(..))
 import Data.Int as Int
+import Data.Maybe (Maybe)
+import Data.Set (Set)
 import Data.String.CodePoints as String
 
--- | プレイの間は変わらないもの。
+-- | プレイの間は変わらないもの。easy は、ヒントで先に選ぶやさしい語。
 type Setup =
   { rules :: Rules
   , settings :: Settings
   , tiles :: Tiles
   , dictionary :: Dictionary
+  , easy :: Set String
   }
 
 type WordMade = { word :: String, points :: Int }
 
--- | hand は、置く操作だけが使う手持ちの駒。
+-- | hand は、置く操作だけが使う手持ちの駒。timeLeftMs は、制限時間がなければ Nothing。
 type State =
   { board :: Board
   , supply :: Supply
   , hand :: Array Tile
+  , timeLeftMs :: Maybe Int
+  , hintsLeft :: Amount
   , score :: Int
   , made :: Array WordMade
   }
@@ -71,8 +76,16 @@ data Event
   -- | 消えた後、落下や補充まで済んだ状態
   | Settled State
 
-fresh :: Board -> Supply -> State
-fresh board supply = { board, supply, hand: [], score: 0, made: [] }
+fresh :: Setup -> Board -> Supply -> State
+fresh { settings } board supply =
+  { board
+  , supply
+  , hand: []
+  , timeLeftMs: (_ * 1000) <$> settings.timeLimitSeconds
+  , hintsLeft: settings.hints
+  , score: 0
+  , made: []
+  }
 
 lengths :: Setup -> { min :: Int, max :: Int }
 lengths { rules, settings } = { min: minWordLength rules settings, max: rules.maxWordLength }

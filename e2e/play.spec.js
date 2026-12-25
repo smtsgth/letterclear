@@ -19,10 +19,28 @@ async function open(page, { letters, words, rules = (value) => value }) {
   await page.goto("./");
 }
 
+// 初めての操作なら、先に遊び方が開く
+async function begin(page) {
+  await page.locator("#start").click();
+  await page.locator("#close").click();
+}
+
+const choose = (page, group, label) =>
+  page.getByRole("group", { name: group }).getByLabel(label, { exact: true }).check();
+
+const press = async (page, ...ids) => {
+  for (const id of ids) await page.locator(`#${id}`).click();
+};
+
+async function makeCat(page) {
+  const [from, to] = await findCat(page);
+  await drag(page, from, to);
+}
+
 async function openWithCats(page, rules) {
   await open(page, { letters: ["ね", "こ"], words: ["こねこね", "ねこ"], rules });
-  await page.locator("#start").click();
-  await expect(page.locator("#restart")).toBeEnabled();
+  await begin(page);
+  await expect(page.locator("#pause")).toBeEnabled();
 }
 
 const settled = (page) => page.waitForFunction(() => document.getAnimations().length === 0);
@@ -93,7 +111,7 @@ test("タップで選んで単語を消せる。同じ単語は2度使えない"
     await page.mouse.click(to.x, to.y);
     await page.mouse.click(to.x, to.y);
     await expect(page.locator("#message")).toHaveText(message);
-    await expect(page.locator("#restart")).toBeEnabled();
+    await expect(page.locator("#pause")).toBeEnabled();
   }
   await expect(page.locator("#score")).toHaveText("40点");
 });
@@ -117,10 +135,10 @@ test("盤面の大きさ、得点の係数、補充の有無を、設定ファ�
 test("操作を自動判定に変え、入れ替えて単語を消せる", async ({ page }) => {
   await open(page, { letters: ["ね", "こ", "と"], words: ["ねこと"] });
   await page.locator("#open-rules").click();
-  await page.getByLabel("自動判定").check();
+  await page.getByLabel("自動判定", { exact: true }).check();
   await page.locator("#close-rules").click();
   await expect(page.locator("#summary")).toContainText("自動判定");
-  await page.locator("#start").click();
+  await begin(page);
   await settled(page);
 
   // 隣と入れ替えると、一直線に「ねこと」が並ぶ2つの駒を探す
@@ -152,7 +170,7 @@ test("操作を置くに変え、タップでも引きずっても置ける", as
   await page.locator("#open-rules").click();
   await page.getByLabel("置く", { exact: true }).check();
   await page.locator("#close-rules").click();
-  await page.locator("#start").click();
+  await begin(page);
   const board = await page.locator("#board").boundingBox();
   const cell = (column) => ({ x: board.x + (board.width / 5) * (column + 0.5), y: board.y + 10 });
   const hand = page.locator(".hand-tile");
@@ -161,12 +179,12 @@ test("操作を置くに変え、タップでも引きずっても置ける", as
   await hand.nth(1).click();
   await page.mouse.click(cell(0).x, cell(0).y);
   await expect(page.locator(".tile")).toHaveCount(1);
-  await expect(page.locator("#restart")).toBeEnabled();
+  await expect(page.locator("#pause")).toBeEnabled();
 
   for (const column of [1, 2]) {
     const box = await hand.nth(0).boundingBox();
     await drag(page, { x: box.x + 20, y: box.y + 20 }, cell(column));
-    await expect(page.locator("#restart")).toBeEnabled();
+    await expect(page.locator("#pause")).toBeEnabled();
   }
   await expect(page.locator("#score")).toHaveText("90点");
   await expect(page.locator(".tile")).toHaveCount(0);
@@ -178,11 +196,8 @@ test("自分で終わると結果が出て、タイトルへ戻れる", async ({
   await openWithCats(page);
   const [from, to] = await findCat(page);
   await drag(page, from, to);
-  await expect(page.locator("#restart")).toBeEnabled();
-  await page.locator("#quit").click();
-  await page.locator("#no").click();
-  await page.locator("#quit").click();
-  await page.locator("#yes").click();
+  await expect(page.locator("#pause")).toBeEnabled();
+  await press(page, "pause", "quit", "no", "quit", "yes");
   await expect(page.locator("#result")).toHaveText("40点");
   await page.locator("#to-title").click();
   await expect(page.locator("#start")).toBeVisible();
@@ -199,9 +214,10 @@ for (const control of ["なぞる", "自動判定", "置く"])
   test(`${control}の画面が、スクロールなしで収まり、駒は48px以上`, async ({ page }) => {
     await page.goto("./");
     await page.locator("#open-rules").click();
-    await page.getByLabel(control, { exact: true }).check();
+    await choose(page, "操作", control);
+    await choose(page, "制限時間", "3分");
     await page.locator("#close-rules").click();
-    await page.locator("#start").click();
+    await begin(page);
     await expect(page.locator(".tile").first()).toBeVisible();
     const size = await page.evaluate(() => {
       const root = document.documentElement;
@@ -215,3 +231,149 @@ for (const control of ["なぞる", "自動判定", "置く"])
     expect(size.overflowY).toBe(0);
     expect(size.tile).toBeGreaterThanOrEqual(48);
   });
+
+test("時間切れになると、なぞっている途中の文字列を1度だけ判定して終わる", async ({ page }) => {
+  await openWithCats(page, (rules) => ({
+    ...rules,
+    defaults: { ...rules.defaults, timeLimitSeconds: 3, refill: "unlimited" },
+    choices: { ...rules.choices, timeLimitSeconds: [null, 3] },
+  }));
+  await expect(page.locator("#time")).toContainText("残り 0:0");
+  await expect(page.locator("#refill")).toHaveText("補充 無制限");
+  const [from, to] = await findCat(page);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y);
+  await expect(page.getByRole("dialog")).toContainText("時間切れです");
+  await expect(page.locator("#result")).toHaveText("40点");
+  await page.mouse.up();
+  await expect(page.locator("#result")).toHaveText("40点");
+});
+
+test("中断している間は、時計が止まり、盤面が見えない", async ({ page }) => {
+  await openWithCats(page, (rules) => ({ ...rules, defaults: { ...rules.defaults, timeLimitSeconds: 60 } }));
+  await page.locator("#pause").click();
+  const left = await page.locator("#time").textContent();
+  await page.waitForTimeout(1300);
+  await expect(page.locator("#time")).toHaveText(left);
+  await expect(page.locator(".cover")).toHaveCSS("background-color", "rgb(125, 26, 34)");
+  await page.locator("#back").click();
+  await expect(page.locator("#time")).not.toHaveText(left);
+});
+
+test("別のアプリに切り替えると、時間のあるプレイは中断する", async ({ page }) => {
+  await openWithCats(page, (rules) => ({ ...rules, defaults: { ...rules.defaults, timeLimitSeconds: 60 } }));
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.getByRole("dialog")).toContainText("中断しています");
+});
+
+test("補充の無制限は、制限時間があるときだけ選べる", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("#open-rules").click();
+  const unlimited = page.getByRole("group", { name: "駒の補充" }).getByLabel("無制限");
+  await expect(unlimited).toBeDisabled();
+  await expect(page.locator("#refill")).toContainText("制限時間があるときだけ");
+  await choose(page, "制限時間", "2分");
+  await unlimited.check();
+  await expect(page.locator("#summary")).toContainText("駒の補充 無制限");
+  await choose(page, "制限時間", "なし");
+  await expect(page.locator("#summary")).toContainText("駒の補充 30個");
+  await choose(page, "盤面", "4×4");
+  await page.reload();
+  await expect(page.locator("#summary")).toContainText("4×4");
+});
+
+test("ヒントは作れる単語の最初の2文字を光らせ、使うと回数が減る", async ({ page }) => {
+  await openWithCats(page);
+  await expect(page.locator("#hint")).toHaveText("ヒント(3)");
+  await page.locator("#hint").click();
+  await expect(page.locator("#hint")).toHaveText("ヒント(2)");
+  expect((await page.locator(".tile.hinted").allTextContents()).sort()).toEqual(["こ", "ね"]);
+  await expect(page.locator("#hint")).toBeDisabled();
+  await makeCat(page);
+  await expect(page.locator("#hint")).toBeEnabled();
+  await expect(page.locator(".tile.hinted")).toHaveCount(0);
+});
+
+test("閉じて開き直しても、続きから遊べる。新しく始めるときは確かめる", async ({ page }) => {
+  await openWithCats(page);
+  await makeCat(page);
+  // 駒が動いている間に閉じても、消した単語は残る
+  await page.reload();
+  await page.locator("#resume").click();
+  await expect(page.locator("#score")).toHaveText("40点");
+  await expect(page.locator("#refill")).toHaveText("補充 残り28個");
+  await press(page, "pause", "to-title", "start", "no", "start", "yes");
+  await expect(page.locator("#score")).toHaveText("0点");
+});
+
+test("記録は、終わると残り、開き直しても見え、設定から消せる", async ({ page }) => {
+  await openWithCats(page);
+  await makeCat(page);
+  await expect(page.locator("#pause")).toBeEnabled();
+  await press(page, "pause", "quit", "yes");
+  await expect(page.locator("#new-best")).toBeVisible();
+  await page.locator("#again").click();
+  await expect(page.locator("#best")).toHaveText("最高 40点");
+  // 最初からやり直した分は、記録しない
+  await makeCat(page);
+  await expect(page.locator("#pause")).toBeEnabled();
+  await press(page, "pause", "restart", "yes");
+  await expect(page.locator("#score")).toHaveText("0点");
+  await page.reload();
+  await expect(page.locator("#records li")).toHaveCount(1);
+  await expect(page.locator("#records li")).toContainText("40点(1語、最長は「ねこ」)");
+  await press(page, "open-prefs", "clear-records", "no", "clear-records", "yes");
+  await expect(page.getByRole("dialog")).toContainText("記録を消しました");
+  await page.locator("#close").click();
+  await expect(page.locator("#records li")).toHaveCount(0);
+});
+
+test("遊び方は、その操作で初めて遊ぶときだけ自動で開く。プレイ中に開くと中断に戻る", async ({ page }) => {
+  await openWithCats(page);
+  await press(page, "pause", "how-to");
+  await expect(page.getByRole("dialog").last()).toContainText("なぞって単語を作ります");
+  await press(page, "close", "to-title", "start", "yes");
+  await expect(page.locator("#pause")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("効果音の入と切を覚える", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.notes = 0;
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...rest) {
+      window.notes++;
+      return start.apply(this, rest);
+    };
+  });
+  await openWithCats(page);
+  await makeCat(page);
+  await expect(page.locator("#pause")).toBeEnabled();
+  expect(await page.evaluate(() => window.notes)).toBe(2);
+  await press(page, "pause", "prefs");
+  await choose(page, "効果音", "切");
+  await press(page, "close", "restart", "yes");
+  await makeCat(page);
+  await expect(page.locator("#score")).toHaveText("40点");
+  expect(await page.evaluate(() => window.notes)).toBe(2);
+  await page.reload();
+  await page.locator("#open-prefs").click();
+  await expect(page.getByRole("group", { name: "効果音" }).getByLabel("切")).toBeChecked();
+});
+
+test("保存できない環境や、壊れた保存があっても遊べる", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("letterclear.prefs", "{");
+    localStorage.setItem("letterclear.game", '{"state":1}');
+    Storage.prototype.setItem = () => {
+      throw new Error("保存できない");
+    };
+  });
+  await openWithCats(page);
+  await makeCat(page);
+  await expect(page.locator("#score")).toHaveText("40点");
+});

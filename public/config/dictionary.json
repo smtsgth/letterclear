@@ -1,5 +1,6 @@
 {
   "wordList": "dict/words.txt",
+  "easyWordList": "dict/easy.txt",
   "name": "SudachiDict core",
   "version": "20261015",
   "notice": "SudachiDict(Works Applications、Apache License 2.0)の普通名詞の読みを、2〜8文字のひらがなに加工して使っています"

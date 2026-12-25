@@ -9,6 +9,8 @@ module Core.Random
 import Prelude
 
 import Core.Config (TileWeight)
+import Data.Argonaut.Decode (class DecodeJson)
+import Data.Argonaut.Encode (class EncodeJson)
 import Data.Array as Array
 import Data.Foldable (sum)
 import Data.Int.Bits (shl, xor, zshr)
@@ -19,6 +21,8 @@ newtype Gen = Gen Int
 
 derive newtype instance Eq Gen
 derive newtype instance Show Gen
+derive newtype instance EncodeJson Gen
+derive newtype instance DecodeJson Gen
 
 -- | 近い種どうしの出だしが似ないよう、数回進めてから使う。
 fromSeed :: Int -> Gen

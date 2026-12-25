@@ -13,14 +13,17 @@ module Core.Config
   , Rules
   , Score
   , Settings
+  , Sounds
   , Sources
   , Text
   , TileWeight
   , Tiles
   , Ui
+  , allowed
   , configPaths
   , describeError
   , minWordLength
+  , offers
   , parseConfig
   , parseDictionaryInfo
   , parseRules
@@ -33,6 +36,8 @@ import Prelude
 
 import Data.Argonaut.Core (Json, toArray, toBoolean, toNumber, toObject, toString)
 import Data.Argonaut.Core as Json
+import Data.Argonaut.Decode (class DecodeJson, JsonDecodeError(..), decodeJson)
+import Data.Argonaut.Encode (class EncodeJson, encodeJson)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array as Array
 import Data.Either (Either(..), either)
@@ -54,6 +59,16 @@ data Amount = Limited Int | Unlimited
 
 derive instance Eq Amount
 
+instance EncodeJson Amount where
+  encodeJson = case _ of
+    Limited count -> encodeJson count
+    Unlimited -> encodeJson "unlimited"
+
+instance DecodeJson Amount where
+  decodeJson json
+    | toString json == Just "unlimited" = Right Unlimited
+    | otherwise = Limited <$> decodeJson json
+
 instance Show Amount where
   show (Limited n) = "(Limited " <> show n <> ")"
   show Unlimited = "Unlimited"
@@ -62,6 +77,19 @@ instance Show Amount where
 data Control = Trace | Swap | Place
 
 derive instance Eq Control
+
+instance EncodeJson Control where
+  encodeJson = encodeJson <<< case _ of
+    Trace -> "trace"
+    Swap -> "swap"
+    Place -> "place"
+
+instance DecodeJson Control where
+  decodeJson json = decodeJson json >>= case _ of
+    "trace" -> Right Trace
+    "swap" -> Right Swap
+    "place" -> Right Place
+    _ -> Left (UnexpectedValue json)
 
 instance Show Control where
   show = case _ of
@@ -105,6 +133,7 @@ type Rules =
   , maxWordLength :: Int
   , score :: Score
   , allowRepeatedWords :: Boolean
+  , recordCount :: Int
   }
 
 type TileWeight = { letter :: String, weight :: Int }
@@ -115,14 +144,20 @@ type Tiles =
   , enlarge :: Object String
   }
 
+-- | 高さ(Hz)の列。順に鳴らす。
+type Sounds = { noteMs :: Int, made :: Array Number, rejected :: Array Number, over :: Array Number }
+
 type Ui =
   { moveMs :: Int
   , vanishMs :: Int
   , fallMs :: Int
   , shakeMs :: Int
+  , tickMs :: Int
   , minTilePx :: Int
   , maxTilePx :: Int
   , hitRadius :: Number
+  , volume :: Number
+  , sounds :: Sounds
   }
 
 type Text =
@@ -157,6 +192,7 @@ type Text =
   , controlSwap :: String
   , controlPlace :: String
   , refill :: String
+  , refillUnlimitedChoice :: String
   , refillNone :: String
   , refillCount :: String
   , board :: String
@@ -174,10 +210,64 @@ type Text =
   , resultNoWords :: String
   , again :: String
   , toTitle :: String
+  , resume :: String
+  , hint :: String
+  , hintUnlimited :: String
+  , hintFound :: String
+  , hintSwapFound :: String
+  , hintPlaceFound :: String
+  , hintNone :: String
+  , pause :: String
+  , menuHeading :: String
+  , backToPlay :: String
+  , best :: String
+  , newBest :: String
+  , timeLeft :: String
+  , timeUpHeading :: String
+  , records :: String
+  , noRecords :: String
+  , recordLine :: String
+  , timeLimit :: String
+  , timeLimitNone :: String
+  , timeLimitMinutes :: String
+  , timeLimitSeconds :: String
+  , hints :: String
+  , hintsNone :: String
+  , hintsCount :: String
+  , hintsUnlimited :: String
+  , refillNeedsTime :: String
+  , usedRules :: String
+  , howTo :: String
+  , howToTrace :: String
+  , howToSwap :: String
+  , howToPlace :: String
+  , howToFall :: String
+  , howToHand :: String
+  , howToSmall :: String
+  , howToEnd :: String
+  , close :: String
+  , prefs :: String
+  , sound :: String
+  , soundOn :: String
+  , soundOff :: String
+  , clearRecords :: String
+  , confirmClear :: String
+  , cleared :: String
+  , figureTraceBefore :: String
+  , figureTraceAfter :: String
+  , figureSwapBefore :: String
+  , figureSwapAfter :: String
+  , figurePlaceBefore :: String
+  , figurePlaceAfter :: String
+  , figureFallBefore :: String
+  , figureFallAfter :: String
+  , confirmDiscard :: String
+  , howToEndPlace :: String
   }
 
 type DictionaryInfo =
   { wordList :: String
+  , easyWordList :: String
   , name :: String
   , version :: String
   , notice :: String
@@ -204,7 +294,7 @@ type Location = { file :: String, field :: String }
 
 data Problem
   = InvalidJson String
-  | Missing
+  | Absent
   | WrongType String
   | OutOfRange String
 
@@ -230,7 +320,7 @@ describeError :: ConfigError -> String
 describeError (ConfigError { file, field } problem) =
   file <> (if field == "" then "" else " の " <> field) <> ": " <> case problem of
     InvalidJson message -> "JSON として読めません(" <> message <> ")"
-    Missing -> "項目がありません"
+    Absent -> "項目がありません"
     WrongType expected -> expected <> "を書いてください"
     OutOfRange rule -> rule
 
@@ -260,6 +350,7 @@ parseRules = parseFile configPaths.rules \at json -> do
   modes <- key "modes" (modesOf maxWordLength) at json
   score <- key "score" scoreOf at json
   allowRepeatedWords <- key "allowRepeatedWords" boolean at json
+  recordCount <- key "recordCount" (atLeast 1) at json
   let
     offered :: forall a. Eq a => String -> a -> Array a -> Either ConfigError Unit
     offered name value options =
@@ -271,10 +362,10 @@ parseRules = parseFile configPaths.rules \at json -> do
   offered "board" defaults.board choices.board
   offered "minWordLength" defaults.minWordLength choices.minWordLength
   offered "hints" defaults.hints choices.hints
-  check (defaults.refill /= Unlimited || defaults.timeLimitSeconds /= Nothing)
+  check (allowed defaults defaults.refill)
     (child (child at "defaults") "refill")
     "無制限にできるのは、timeLimitSeconds があるときだけです"
-  pure { defaults, choices, modes, maxWordLength, score, allowRepeatedWords }
+  pure { defaults, choices, modes, maxWordLength, score, allowRepeatedWords, recordCount }
   where
   settings maxWordLength at json = do
     control <- key "control" controlOf at json
@@ -351,11 +442,22 @@ parseUi = parseFile configPaths.ui \at json -> do
   vanishMs <- key "vanishMs" (atLeast 0) at json
   fallMs <- key "fallMs" (atLeast 0) at json
   shakeMs <- key "shakeMs" (atLeast 0) at json
+  tickMs <- key "tickMs" (atLeast 1) at json
   minTilePx <- key "minTilePx" (atLeast 1) at json
   maxTilePx <- key "maxTilePx" (atLeast minTilePx) at json
   hitRadius <- key "hitRadius" number at json
   check (hitRadius > 0.0 && hitRadius <= 0.5) (child at "hitRadius") "0より大きく0.5以下にしてください"
-  pure { moveMs, vanishMs, fallMs, shakeMs, minTilePx, maxTilePx, hitRadius }
+  volume <- key "volume" number at json
+  check (volume >= 0.0 && volume <= 1.0) (child at "volume") "0以上1以下にしてください"
+  sounds <- key "sounds" soundsOf at json
+  pure { moveMs, vanishMs, fallMs, shakeMs, tickMs, minTilePx, maxTilePx, hitRadius, volume, sounds }
+  where
+  soundsOf at json = do
+    noteMs <- key "noteMs" (atLeast 1) at json
+    made <- key "made" (array number) at json
+    rejected <- key "rejected" (array number) at json
+    over <- key "over" (array number) at json
+    pure { noteMs, made, rejected, over }
 
 parseText :: String -> Either ConfigError Text
 parseText = parseFile configPaths.text strings
@@ -363,10 +465,26 @@ parseText = parseFile configPaths.text strings
 parseDictionaryInfo :: String -> Either ConfigError DictionaryInfo
 parseDictionaryInfo = parseFile configPaths.dictionary \at json -> do
   wordList <- key "wordList" string at json
+  easyWordList <- key "easyWordList" string at json
   name <- key "name" string at json
   version <- key "version" string at json
   notice <- key "notice" string at json
-  pure { wordList, name, version, notice }
+  pure { wordList, easyWordList, name, version, notice }
+
+-- | 制限時間がないと終わらないので、補充の無制限は選べない。
+allowed :: Settings -> Amount -> Boolean
+allowed settings refill = refill /= Unlimited || settings.timeLimitSeconds /= Nothing
+
+-- | 保存してあった設定が、今の選択肢にすべてあるか。
+offers :: Rules -> Settings -> Boolean
+offers { choices } settings =
+  Array.elem settings.control choices.control
+    && Array.elem settings.timeLimitSeconds choices.timeLimitSeconds
+    && Array.elem settings.refill choices.refill
+    && Array.elem settings.board choices.board
+    && Array.elem settings.minWordLength choices.minWordLength
+    && Array.elem settings.hints choices.hints
+    && allowed settings settings.refill
 
 -- | その設定で単語とみなす、最短の長さ。
 minWordLength :: Rules -> Settings -> Int
@@ -402,7 +520,7 @@ key :: forall a. String -> Decoder a -> Decoder a
 key name decoder at json = do
   fields <- object at json
   case Object.lookup name fields of
-    Nothing -> Left (ConfigError (child at name) Missing)
+    Nothing -> Left (ConfigError (child at name) Absent)
     Just value -> decoder (child at name) value
 
 string :: Decoder String

@@ -2,47 +2,67 @@
 module UI.Play
   ( Input
   , Output(..)
+  , Start(..)
   , component
   ) where
 
 import Prelude
 
 import Core.Board (Placed, Pos, Tile, placed, tileAt)
-import Core.Config (Amount(..), BoardSize, Control, Text, Ui)
+import Core.Config (Amount(..), BoardSize, Control, Sounds, Text, Ui)
 import Core.Config as Config
-import Core.Game (Game, Move(..))
+import Core.Game (Game, Hint, Move(..))
 import Core.Game as Game
 import Core.Mode.Swap (swapped)
 import Core.State (Event(..), Rejection(..), Setup)
+import Core.State (State) as S
+import Control.Monad.Rec.Class (forever)
 import Data.Array ((!!))
 import Data.Array as Array
 import Data.Either (Either(..))
 import Data.Foldable (foldl, for_)
 import Data.Int as Int
-import Data.Maybe (Maybe(..), fromMaybe, isJust)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (joinWith)
+import Data.DateTime.Instant (unInstant)
 import Data.Time.Duration (Milliseconds(..))
 import Data.Tuple (Tuple(..))
 import Effect.Aff (delay)
 import Effect.Aff.Class (class MonadAff)
+import Effect.Now (now)
 import Effect.Random (randomInt)
 import Halogen as H
 import Halogen.HTML as HH
 import Halogen.HTML.Elements.Keyed as HK
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
+import Halogen.Query.Event (eventListener)
 import UI.Geometry (Box, Point, cellAt, cellsBetween)
 import UI.Gesture (Gesture)
 import UI.Gesture as Gesture
-import UI.Text (fill, rejectionText)
+import UI.Page (isHidden)
+import UI.Panel (dialog)
+import UI.Sound (playNotes)
+import UI.Text (clockText, fill, rejectionText, summary)
 import Web.DOM.Element (getBoundingClientRect)
 import Web.Event.Event (Event, EventType(..)) as Web
+import Web.HTML (window)
+import Web.HTML.HTMLDocument as HTMLDocument
+import Web.HTML.Window as Window
 import Web.HTML.HTMLElement as HTMLElement
 import Web.UIEvent.MouseEvent as MouseEvent
 
-type Input = { setup :: Setup, text :: Text, ui :: Ui, seed :: Int }
+type Input = { setup :: Setup, text :: Text, ui :: Ui, start :: Start, sound :: Boolean, best :: Maybe Int }
 
-data Output = ToTitle
+data Start = New Int | Resume S.State
+
+-- | 保存と、上に重ねる画面は、呼び出した側が受け持つ。
+data Output
+  = Progress S.State
+  | Ended S.State
+  | OpenHowTo
+  | OpenPrefs
+  | ToTitle
 
 -- | Idle 以外の間は、駒の操作を受け付けない。
 data Phase
@@ -50,6 +70,8 @@ data Phase
   | Moving
   | Shaking (Array Pos)
   | Vanishing (Array Int)
+  -- | 盤面を隠し、時計を止めている間
+  | Paused
   | Asking Question
   | Over End
 
@@ -59,7 +81,7 @@ data Question = AskRestart | AskQuit
 
 derive instance Eq Question
 
-data End = NoMoves | ByPlayer
+data End = NoMoves | ByPlayer | TimeUp
 
 derive instance Eq End
 
@@ -70,6 +92,9 @@ type State =
   { setup :: Setup
   , text :: Text
   , ui :: Ui
+  , sound :: Boolean
+  , best :: Maybe Int
+  , newBest :: Boolean
   , game :: Game
   , movesLeft :: Int
   , gesture :: Gesture
@@ -77,10 +102,21 @@ type State =
   , lastPoint :: Maybe Point
   , phase :: Phase
   , message :: String
+  , hint :: Maybe Hint
+  , tickedAt :: Maybe Number
+  -- 駒が動いている間に画面を離れたので、動き終えたら中断する
+  , pauseNext :: Boolean
   }
 
 data Action
-  = Press Web.Event
+  = Initialize
+  | Receive Input
+  | Tick
+  | Hidden
+  | UseHint
+  | Pause
+  | Open Output
+  | Press Web.Event
   | Move Web.Event
   | Release Web.Event
   | Cancel
@@ -94,28 +130,42 @@ component :: forall query m. MonadAff m => H.Component query Input Output m
 component = H.mkComponent
   { initialState
   , render
-  , eval: H.mkEval H.defaultEval { handleAction = handleAction }
+  , eval: H.mkEval H.defaultEval { handleAction = handleAction, initialize = Just Initialize, receive = Just <<< Receive }
   }
 
 initialState :: Input -> State
-initialState { setup, text, ui, seed } =
+initialState { setup, text, ui, start, sound, best } =
   { setup
   , text
   , ui
+  , sound
+  , best
+  , newBest: false
   , game
   , movesLeft
   , gesture: Gesture.idle
   , held: Nothing
   , lastPoint: Nothing
-  , phase: if movesLeft == 0 then Over NoMoves else Idle
+  , phase: next game movesLeft
   , message: case setup.settings.control of
       Config.Trace -> text.hintTrace
       Config.Swap -> text.hintSwap
       Config.Place -> text.hintPlace
+  , hint: Nothing
+  , tickedAt: Nothing
+  , pauseNext: false
   }
   where
-  game = Game.start setup seed
+  game = case start of
+    New seed -> Game.start setup seed
+    Resume state -> { setup, state }
   movesLeft = Game.movesLeft game
+
+next :: Game -> Int -> Phase
+next game movesLeft
+  | Game.timeUp game = Over TimeUp
+  | movesLeft == 0 = Over NoMoves
+  | otherwise = Idle
 
 boardRef :: H.RefLabel
 boardRef = H.RefLabel "board"
@@ -138,9 +188,15 @@ render state =
     , HE.handler (Web.EventType "pointercancel") (const Cancel)
     ]
     [ HH.header_
-        [ HH.p [ HP.id "score" ] [ HH.text (scoreText game.score) ]
+        [ HH.div_
+            [ HH.p [ HP.id "score" ] [ HH.text (scoreText game.score) ]
+            , HH.p [ HP.id "best" ] [ HH.text (maybe "" (\points -> fill text.best [ Tuple "points" (show points) ]) state.best) ]
+            ]
         , HH.dl_
-            [ HH.dd_ [ HH.text (fill text.wordCount [ Tuple "count" (show (Array.length game.made)) ]) ]
+            [ case game.timeLeftMs of
+                Just left -> HH.dd [ HP.id "time" ] [ HH.text (clockText text left) ]
+                Nothing -> HH.text ""
+            , HH.dd_ [ HH.text (fill text.wordCount [ Tuple "count" (show (Array.length game.made)) ]) ]
             , HH.dd [ HP.id "refill" ] [ HH.text supplyText ]
             ]
         ]
@@ -151,23 +207,38 @@ render state =
         , HP.ref boardRef
         , HP.classes (map H.ClassName ([ controlClass control ] <> if isShaking then [ "shaking" ] else []))
         ]
-        [ HK.div [ HP.id "tiles" ] (map tile (Array.sortWith _.tile.id (placed game.board))) ]
+        [ HK.div [ HP.id "tiles" ] (map tile (Array.sortWith _.tile.id (placed game.board)))
+        , line
+        , HH.div_ target
+        ]
     , case control of
         Config.Place -> HH.div [ HP.id "hand", HP.ref handRef ] (map handTile game.hand)
         _ -> HH.p [ HP.id "left" ] [ HH.text leftText ]
     , HH.footer_
-        [ button "restart" (Ask AskRestart) text.restart
-        , button "quit" (Ask AskQuit) text.quit
+        [ HH.button [ HP.id "hint", HP.classes (if game.hintsLeft == Limited 0 then [ H.ClassName "spent" ] else []), HP.disabled (state.phase /= Idle || isJust state.hint || game.hintsLeft == Limited 0), HE.onClick (const UseHint) ]
+            [ HH.text hintLabel ]
+        , HH.button [ HP.id "pause", HP.disabled (state.phase /= Idle), HE.onClick (const Pause) ] [ HH.text text.pause ]
         ]
     , case state.phase of
-        Asking question -> dialog
+        Paused -> dialog true
+          [ HH.h2_ [ HH.text text.menuHeading ]
+          , HH.div [ HP.class_ (H.ClassName "menu") ]
+              [ item "back" Dismiss text.backToPlay
+              , item "quit" (Ask AskQuit) text.quit
+              , item "restart" (Ask AskRestart) text.restart
+              , item "how-to" (Open OpenHowTo) text.howTo
+              , item "prefs" (Open OpenPrefs) text.prefs
+              , item "to-title" (Open ToTitle) text.toTitle
+              ]
+          ]
+        Asking question -> dialog true
           [ HH.p_ [ HH.text (questionText question) ]
           , HH.footer_
               [ HH.button [ HP.id "yes", HE.onClick (const (answer question)) ] [ HH.text text.yes ]
-              , HH.button [ HP.id "no", HE.onClick (const Dismiss) ] [ HH.text text.no ]
+              , HH.button [ HP.id "no", HE.onClick (const Pause) ] [ HH.text text.no ]
               ]
           ]
-        Over end -> dialog (result end)
+        Over end -> dialog false (result end)
         _ -> HH.text ""
     ]
   where
@@ -178,12 +249,20 @@ render state =
 
   scoreText points = fill text.score [ Tuple "points" (show points) ]
 
-  button id action label =
-    HH.button [ HP.id id, HP.disabled (state.phase /= Idle), HE.onClick (const action) ] [ HH.text label ]
+  item id action label = HH.button [ HP.id id, HE.onClick (const action) ] [ HH.text label ]
 
-  dialog content =
-    HH.div [ HP.class_ (H.ClassName "cover") ]
-      [ HH.div [ HP.class_ (H.ClassName "panel"), HP.attr (HH.AttrName "role") "dialog" ] content ]
+  hintLabel = case game.hintsLeft of
+    Limited count -> fill text.hint [ Tuple "count" (show count) ]
+    Unlimited -> text.hintUnlimited
+
+  -- つないだ順が、色だけに頼らず分かるようにする
+  line = case control of
+    Config.Trace | Array.length selection > 1 -> svg "svg"
+      [ HP.attr (HH.AttrName "viewBox") ("0 0 " <> show size.columns <> " " <> show size.rows), HP.id "line" ]
+      [ svg "polyline" [ HP.attr (HH.AttrName "points") (joinWith " " (map centre selection)) ] [] ]
+    _ -> HH.text ""
+  svg name = HH.elementNS (HH.Namespace "http://www.w3.org/2000/svg") (HH.ElemName name)
+  centre { column, row } = show (Int.toNumber column + 0.5) <> "," <> show (Int.toNumber (size.rows - row) - 0.5)
 
   questionText = case _ of
     AskRestart -> text.confirmRestart
@@ -194,8 +273,10 @@ render state =
     AskQuit -> Quit
 
   result end =
-    [ HH.h2_ [ HH.text (if end == NoMoves then text.overHeading else text.quitHeading) ]
+    [ HH.h2_ [ HH.text (heading end) ]
     , HH.p [ HP.id "result" ] [ HH.text (scoreText game.score) ]
+    , if state.newBest then HH.p [ HP.id "new-best" ] [ HH.text text.newBest ] else HH.text ""
+    , HH.p [ HP.class_ (H.ClassName "small") ] [ HH.text (text.usedRules <> ": " <> summary text setup.rules setup.settings) ]
     , if Array.null game.made then HH.p_ [ HH.text text.resultNoWords ]
       else HH.section_
         [ HH.h3_ [ HH.text text.resultWords ]
@@ -206,6 +287,11 @@ render state =
         , HH.button [ HP.id "to-title", HE.onClick (const Leave) ] [ HH.text text.toTitle ]
         ]
     ]
+
+  heading = case _ of
+    NoMoves -> text.overHeading
+    ByPlayer -> text.quitHeading
+    TimeUp -> text.timeUpHeading
 
   isShaking = case state.phase of
     Shaking _ -> true
@@ -240,11 +326,13 @@ render state =
     , "--shake:" <> show ui.shakeMs <> "ms"
     ]
 
+  position pos = "--column:" <> show pos.column <> ";--row:" <> show pos.row
+
   tile :: Placed -> Tuple String (H.ComponentHTML Action slots m)
   tile { tile: { id, letter }, pos } = Tuple (show id) $
     HH.div
-      [ HP.classes (map H.ClassName ([ "tile" ] <> selected <> vanishing))
-      , HP.style ("--column:" <> show pos.column <> ";--row:" <> show pos.row)
+      [ HP.classes (map H.ClassName ([ "tile" ] <> selected <> vanishing <> hinted))
+      , HP.style (position pos)
       , HP.attr (HH.AttrName "data-column") (show pos.column)
       , HP.attr (HH.AttrName "data-row") (show pos.row)
       ]
@@ -254,11 +342,18 @@ render state =
     vanishing = case state.phase of
       Vanishing ids | Array.elem id ids -> [ "vanishing" ]
       _ -> []
+    hinted = if (Array.elem pos <<< _.cells <$> state.hint) == Just true then [ "hinted" ] else []
+
+  -- 置く操作のヒントは空きマスを指すので、駒とは別に印を付ける
+  target = case control, state.hint of
+    Config.Place, Just { cells } -> map mark cells
+    _, _ -> []
+  mark pos = HH.div [ HP.class_ (H.ClassName "target"), HP.style (position pos) ] []
 
   handTile :: Tile -> H.ComponentHTML Action slots m
   handTile { id, letter } =
     HH.div
-      [ HP.classes (map H.ClassName ([ "hand-tile" ] <> if isHeld then [ "selected" ] else []))
+      [ HP.classes (map H.ClassName ([ "hand-tile" ] <> (if isHeld then [ "selected" ] else []) <> if (state.hint >>= _.tile) == Just id then [ "hinted" ] else []))
       , HP.style (fromMaybe "" (follow <$> dragged))
       ]
       [ HH.span_ [ HH.text letter ] ]
@@ -276,6 +371,60 @@ controlClass = case _ of
 
 handleAction :: forall slots m. MonadAff m => Action -> H.HalogenM State Action slots Output m Unit
 handleAction = case _ of
+  Initialize -> do
+    { phase, setup, ui } <- H.get
+    document <- H.liftEffect (Window.document =<< window)
+    void $ H.subscribe $ eventListener (Web.EventType "visibilitychange") (HTMLDocument.toEventTarget document) (const (Just Hidden))
+    when (isJust setup.settings.timeLimitSeconds) $ void $ H.fork $ forever do
+      wait ui.tickMs
+      handleAction Tick
+    case phase of
+      Over end -> finish end
+      _ -> progress
+
+  Receive { sound, best } -> H.modify_ _ { sound = sound, best = best }
+
+  Tick -> do
+    Milliseconds at <- H.liftEffect (unInstant <$> now)
+    state <- H.get
+    H.modify_ _ { tickedAt = Just at }
+    when (state.phase == Idle) $ for_ state.tickedAt \before -> do
+      -- 端末の時計が変わっても、大きく進めたり戻したりしない
+      let elapsed = clamp 0 (state.ui.tickMs * 10) (Int.round (at - before))
+      H.modify_ _ { game = Game.tick elapsed state.game }
+      over <- H.gets (Game.timeUp <<< _.game)
+      when over do
+        H.modify_ _ { gesture = Gesture.idle, held = Nothing, lastPoint = Nothing }
+        let selection = state.gesture.selection
+        if state.setup.settings.control == Config.Trace && Array.length selection > 1 then play (Trace selection)
+        else conclude
+
+  Hidden -> do
+    hidden <- H.liftEffect isHidden
+    { phase, setup } <- H.get
+    when (hidden && isJust setup.settings.timeLimitSeconds) $
+      if phase == Idle then handleAction Pause
+      else H.modify_ _ { pauseNext = true }
+
+  UseHint -> whenIdle \{ game, text, setup } -> case Game.hint game of
+    Nothing -> H.modify_ _ { message = text.hintNone }
+    Just found -> do
+      H.modify_ _
+        { game = found.game
+        , hint = Just found.hint
+        , message = case setup.settings.control of
+            Config.Trace -> text.hintFound
+            Config.Swap -> text.hintSwapFound
+            Config.Place -> text.hintPlaceFound
+        }
+      progress
+
+  Pause -> do
+    H.modify_ _ { phase = Paused, gesture = Gesture.idle, held = Nothing, lastPoint = Nothing }
+    progress
+
+  Open output -> H.raise output
+
   Press event -> whenIdle \state -> withPointer event \pointer -> when (pointer.button == 0) do
     cell <- boardCell state pointer.point
     case state.setup.settings.control of
@@ -337,15 +486,15 @@ handleAction = case _ of
     , lastPoint = Nothing
     }
 
-  Ask question -> whenIdle \_ -> H.modify_ _
-    { phase = Asking question, gesture = Gesture.idle, held = Nothing, lastPoint = Nothing }
+  Ask question -> H.modify_ _ { phase = Asking question }
   Dismiss -> H.modify_ _ { phase = Idle }
-  Quit -> H.modify_ _ { phase = Over ByPlayer }
+  Quit -> finish ByPlayer
   Leave -> H.raise ToTitle
   Restart -> do
-    { setup, text, ui } <- H.get
+    { setup, text, ui, sound, best, tickedAt } <- H.get
     seed <- H.liftEffect (randomInt 0 2147483647)
-    H.put (initialState { setup, text, ui, seed })
+    H.put ((initialState { setup, text, ui, start: New seed, sound, best }) { tickedAt = tickedAt })
+    progress
   where
   occupied state pos = pos <$ tileAt state.game.state.board pos
 
@@ -397,6 +546,7 @@ play move = do
     show' state = H.modify_ _ { game = game { state = state } }
   case Game.play move game of
     Left rejection -> do
+      chime _.rejected
       H.modify_ _ { message = rejectionText text setup rejection }
       case move, rejection of
         Trace path, _ -> do
@@ -410,14 +560,18 @@ play move = do
           show' game.state
           wait ui.moveMs
         _, _ -> pure unit
-      H.modify_ _ { phase = Idle }
+      conclude
     Right events -> do
+      -- 動いている間に閉じられても、消した単語が残るようにする
+      H.raise (Progress (Game.final events game).state)
+      H.modify_ _ { hint = Nothing }
       for_ events case _ of
         Moved state -> do
           H.modify_ _ { phase = Moving }
           show' state
           wait ui.moveMs
         Cleared { made, ids } -> do
+          chime _.made
           H.modify_ _
             { phase = Vanishing ids
             , message = fill text.made [ Tuple "word" made.word, Tuple "points" (show made.points) ]
@@ -428,6 +582,33 @@ play move = do
           show' state
           wait ui.fallMs
       movesLeft <- H.gets (Game.movesLeft <<< _.game)
-      H.modify_ _ { movesLeft = movesLeft, phase = if movesLeft == 0 then Over NoMoves else Idle }
-  where
-  wait ms = H.liftAff (delay (Milliseconds (Int.toNumber ms)))
+      H.modify_ _ { movesLeft = movesLeft }
+      conclude
+
+-- | 1手が済んだ後、続けるか、終わるか、中断するかを決める。
+conclude :: forall slots m. MonadAff m => H.HalogenM State Action slots Output m Unit
+conclude = do
+  { game, movesLeft, pauseNext } <- H.get
+  H.modify_ _ { pauseNext = false }
+  case next game movesLeft of
+    Over end -> finish end
+    _ | pauseNext -> handleAction Pause
+    phase -> H.modify_ _ { phase = phase }
+
+finish :: forall slots m. MonadAff m => End -> H.HalogenM State Action slots Output m Unit
+finish end = do
+  { game: { state }, best } <- H.get
+  H.modify_ _ { phase = Over end, newBest = state.score > fromMaybe 0 best }
+  chime _.over
+  H.raise (Ended state)
+
+progress :: forall slots m. H.HalogenM State Action slots Output m Unit
+progress = H.gets _.game.state >>= H.raise <<< Progress
+
+chime :: forall slots m. MonadAff m => (Sounds -> Array Number) -> H.HalogenM State Action slots Output m Unit
+chime choose = do
+  { sound, ui } <- H.get
+  when sound (H.liftEffect (playNotes ui.volume ui.sounds.noteMs (choose ui.sounds)))
+
+wait :: forall slots m. MonadAff m => Int -> H.HalogenM State Action slots Output m Unit
+wait ms = H.liftAff (delay (Milliseconds (Int.toNumber ms)))

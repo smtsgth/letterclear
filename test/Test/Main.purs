@@ -9,6 +9,7 @@ import Test.Core.DictionarySpec as DictionarySpec
 import Test.Core.GameSpec as GameSpec
 import Test.Core.LineSpec as LineSpec
 import Test.Core.PathSpec as PathSpec
+import Test.Core.RecordsSpec as RecordsSpec
 import Test.Core.SearchSpec as SearchSpec
 import Test.Spec.Reporter.Console (consoleReporter)
 import Test.Spec.Runner.Node (runSpecAndExitProcess)
@@ -23,4 +24,5 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   LineSpec.spec
   SearchSpec.spec
   GameSpec.spec
+  RecordsSpec.spec
   GestureSpec.spec

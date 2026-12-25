@@ -1,6 +1,7 @@
 -- | 自動判定の操作。上下左右の隣の駒と入れ替え、一直線に並んだ単語を自動で消す。
 module Core.Mode.Swap
-  ( neighbours
+  ( hint
+  , neighbours
   , play
   , start
   , swapped
@@ -17,6 +18,7 @@ import Data.Array as Array
 import Data.Either (Either(..), hush)
 import Data.Maybe (Maybe(..), isJust)
 import Data.Ord (abs)
+import Data.Set as Set
 import Data.Tuple (Tuple(..))
 
 -- | 単語が1つも並んでおらず、作れる入れ替えが1か所以上ある盤面になるまで作り直す。
@@ -28,7 +30,7 @@ start setup supply = attempt 2000 (supply { remaining = Unlimited })
   attempt tries source =
     let
       filled = refill setup.tiles.tiles (empty setup.settings.board) source
-      state = fresh filled.board (filled.supply { remaining = supply.remaining })
+      state = fresh setup filled.board (filled.supply { remaining = supply.remaining })
     in
       if tries <= 1 || (not (isJust (found setup state)) && not (Array.null (swaps setup state))) then state
       else attempt (tries - 1) filled.supply
@@ -76,7 +78,16 @@ foundExcept cleared setup state = do
 
 -- | 入れ替えると単語ができる、2つのマスの組。
 swaps :: Setup -> State -> Array (Tuple Pos Pos)
-swaps setup state = do
+swaps setup state = swapsMaking (isNew setup state) setup state
+
+-- | 単語ができる入れ替えを1つ。やさしい語ができるものを先に選ぶ。
+hint :: Setup -> State -> Maybe (Tuple Pos Pos)
+hint setup state = Array.head (swapsMaking easy setup state <> swaps setup state)
+  where
+  easy word = Set.member word setup.easy && isNew setup state word
+
+swapsMaking :: (String -> Boolean) -> Setup -> State -> Array (Tuple Pos Pos)
+swapsMaking accept setup state = do
   { pos } <- placed state.board
   other <- [ pos { column = pos.column + 1 }, pos { row = pos.row + 1 } ]
   if isJust (tileAt state.board other) && makes pos other then [ Tuple pos other ] else []
@@ -84,6 +95,6 @@ swaps setup state = do
   makes a b =
     let
       board = swapped a b state.board
-      ok pos = Array.any (\line -> isNew setup state line.word) (through (lengths setup) board pos)
+      ok pos = Array.any (accept <<< _.word) (through (lengths setup) board pos)
     in
       ok a || ok b

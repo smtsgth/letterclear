@@ -1,6 +1,7 @@
 -- | 置く操作。手持ちの駒を空きマスに置き、一直線に並んだ単語を消す。
 module Core.Mode.Place
-  ( play
+  ( hint
+  , play
   , start
   ) where
 
@@ -17,6 +18,7 @@ import Data.Either (Either(..), note)
 import Data.Foldable (foldl)
 import Data.Int as Int
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Data.Set as Set
 import Data.Tuple (Tuple(..))
 
 -- | 一部のマスにだけ、単語が並ばないように駒を置く。最初の手持ちも補充の数に含めない。
@@ -35,11 +37,11 @@ start setup supply = state { hand = hand, supply = rest { remaining = supply.rem
       Tuple tiles left = drawMany filled setup.tiles.tiles (source { gen = gen })
       board = foldl (\b (Tuple pos tile) -> put pos (Just tile) b) (empty size) (Array.zip cells tiles)
     in
-      if tries <= 1 || not (Array.any (isWord board) (everywhere (lengths setup) board)) then fresh board left
+      if tries <= 1 || not (Array.any (isWord board) (everywhere (lengths setup) board)) then fresh setup board left
       else attempt (tries - 1) left
 
   isWord :: forall r. Board -> { word :: String | r } -> Boolean
-  isWord board line = isNew setup (fresh board supply) line.word
+  isWord board line = isNew setup (fresh setup board supply) line.word
 
   state = attempt 2000 (supply { remaining = Unlimited })
   Tuple hand rest = drawMany place.handSize setup.tiles.tiles state.supply
@@ -78,3 +80,14 @@ play setup state id pos = do
   where
   size = state.board.size
   inside p = p.column >= 0 && p.column < size.columns && p.row >= 0 && p.row < size.rows
+
+-- | 単語ができる、手持ちの駒の番号と置き場所。やさしい語ができるものを先に選ぶ。
+hint :: Setup -> State -> Maybe (Tuple Int Pos)
+hint setup state = Array.head (making easy <> making (isNew setup state))
+  where
+  easy word = Set.member word setup.easy && isNew setup state word
+  making accept = do
+    tile <- state.hand
+    pos <- gaps state.board
+    let board = put pos (Just tile) state.board
+    if Array.any (accept <<< _.word) (through (lengths setup) board pos) then [ Tuple tile.id pos ] else []

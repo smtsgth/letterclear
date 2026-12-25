@@ -1,17 +1,21 @@
 -- | 操作の種類に応じて、始め方、1手、終わり方を選ぶ。画面や時計のことは知らない。
 module Core.Game
   ( Game
+  , Hint
   , Move(..)
   , final
+  , hint
   , movesLeft
   , play
   , start
+  , tick
+  , timeUp
   ) where
 
 import Prelude
 
 import Core.Board (Pos, gaps)
-import Core.Config (Control)
+import Core.Config (Amount(..), Control)
 import Core.Config as Config
 import Core.Mode.Place as Place
 import Core.Mode.Swap as Swap
@@ -22,7 +26,9 @@ import Core.State (Event(..), Rejection, Setup, State)
 import Data.Array as Array
 import Data.Either (Either)
 import Data.Foldable (foldl)
+import Data.Maybe (Maybe(..))
 import Data.Set as Set
+import Data.Tuple (Tuple(..))
 
 type Game = { setup :: Setup, state :: State }
 
@@ -67,3 +73,26 @@ movesLeft { setup, state } = case setup.settings.control of
   Config.Trace -> Set.size (Trace.words setup state)
   Config.Swap -> Array.length (Swap.swaps setup state)
   Config.Place -> min (Array.length state.hand) (Array.length (gaps state.board))
+
+-- | 光らせるマスと、手持ちの駒の番号。
+type Hint = { cells :: Array Pos, tile :: Maybe Int }
+
+-- | ヒントを1つ出し、残りの回数を減らす。出せるものがなければ減らさない。
+hint :: Game -> Maybe { hint :: Hint, game :: Game }
+hint game@{ setup, state } = case state.hintsLeft of
+  Limited 0 -> Nothing
+  Limited count -> spend (Limited (count - 1)) <$> found
+  Unlimited -> spend Unlimited <$> found
+  where
+  spend left shown = { hint: shown, game: game { state { hintsLeft = left } } }
+  found = case setup.settings.control of
+    Config.Trace -> Trace.hint setup state <#> \cells -> { cells, tile: Nothing }
+    Config.Swap -> Swap.hint setup state <#> \(Tuple a b) -> { cells: [ a, b ], tile: Nothing }
+    Config.Place -> Place.hint setup state <#> \(Tuple id pos) -> { cells: [ pos ], tile: Just id }
+
+-- | 制限時間を、経過した分だけ減らす。
+tick :: Int -> Game -> Game
+tick elapsedMs game = game { state { timeLeftMs = map (\left -> max 0 (left - elapsedMs)) game.state.timeLeftMs } }
+
+timeUp :: Game -> Boolean
+timeUp game = game.state.timeLeftMs == Just 0

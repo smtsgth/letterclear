@@ -5,23 +5,27 @@ import Prelude
 import Core.Board (Pos, gaps, placed)
 import Core.Config (Amount(..), Control)
 import Core.Config as Config
-import Core.Game (Game, Move(..), final, movesLeft, play, start)
+import Core.Game (Game, Move(..), final, hint, movesLeft, play, start, tick, timeUp)
 import Core.Line (everywhere)
 import Core.Mode.Swap (swaps)
 import Core.Path (PathProblem(..))
 import Core.State (Event(..), Rejection(..), Setup, isNew, lengths, points)
+import Data.Argonaut.Decode (decodeJson, printJsonDecodeError)
+import Data.Argonaut.Encode (encodeJson)
 import Data.Array ((!!))
 import Data.Array as Array
+import Data.Bifunctor (lmap)
 import Data.Either (Either(..))
-import Data.Foldable (foldl)
+import Data.Foldable (foldl, for_)
 import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Set as Set
 import Data.Tuple (Tuple(..))
 import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
 import Test.Fixture (boardOf, drawn, failLeft, setupWith, shipped)
 import Test.QuickCheck (quickCheck', (<?>))
 import Test.Spec (Spec, describe, it)
-import Test.Spec.Assertions (shouldEqual)
+import Test.Spec.Assertions (fail, shouldEqual)
 
 spec :: Spec Unit
 spec = do
@@ -149,6 +153,53 @@ spec = do
                 && (prepared.settings.control == Config.Trace || not lined)
         in
           Array.all check games <?> show { seed, picks }
+
+  describe "Core.Game の時計" do
+    it "経過した分だけ減り、0で時間切れになる" do
+      prepared <- setup Config.Trace
+      let game = start prepared { settings { timeLimitSeconds = Just 1 } } 1
+      (tick 400 game).state.timeLeftMs `shouldEqual` Just 600
+      timeUp (tick 999 game) `shouldEqual` false
+      timeUp (tick 400 (tick 700 game)) `shouldEqual` true
+
+    it "制限時間がなければ、時間切れにならない" do
+      game <- flip start 1 <$> setup Config.Trace
+      timeUp (tick 1000000 game) `shouldEqual` false
+
+  describe "Core.Game のヒント" do
+    it "なぞる操作では、やさしい語を先に選び、最初の2文字を示す" do
+      game <- example Config.Trace [ "さくら", "いねこ", "ぬやま" ]
+      let shown easy = map (_.hint) (hint game { setup { easy = Set.fromFoldable easy } })
+      shown [ "ねこ" ] `shouldEqual` Just { cells: neko, tile: Nothing }
+      shown [ "さくら" ] `shouldEqual` Just { cells: [ at 0 2, at 1 2 ], tile: Nothing }
+
+    it "自動判定では、入れ替えると単語ができる2つを示す" do
+      game <- example Config.Swap [ "さらく", "いぬま" ]
+      map (_.hint) (hint game) `shouldEqual` Just { cells: [ at 1 1, at 2 1 ], tile: Nothing }
+
+    it "置く操作では、手持ちの駒と置き場所を示す" do
+      game <- example Config.Place [ "さく.", "..." ]
+      map (_.hint) (hint game { state { hand = [ { id: 50, letter: "ま" }, { id: 51, letter: "ら" } ] } })
+        `shouldEqual` Just { cells: [ at 2 1 ], tile: Just 51 }
+
+    it "使うと1回減り、0回では出ない。出せるものがなければ減らない" do
+      game <- example Config.Trace [ "さくら", "いねこ", "ぬやま" ]
+      let left count = map (_.game.state.hintsLeft) (hint game { state { hintsLeft = count } })
+      left (Limited 3) `shouldEqual` Just (Limited 2)
+      left Unlimited `shouldEqual` Just Unlimited
+      left (Limited 0) `shouldEqual` Nothing
+      place <- example Config.Place [ "ぬ.", ".." ]
+      map (_.hint) (hint place) `shouldEqual` Nothing
+
+  describe "Core.State の保存" do
+    it "JSON にして読み戻すと、同じ続きになる" do
+      games <- map (flip start 7) <$> traverseControls
+      for_ games \game -> do
+        let used = tick 5 game { state { timeLeftMs = Just 60000 } }
+        state <- failLeft (lmap printJsonDecodeError (decodeJson (encodeJson used.state)))
+        when (state /= used.state) (fail "読み戻した状態が違う")
+        when (step game 0 # \next -> next.state /= (step game { state = state { timeLeftMs = game.state.timeLeftMs } } 0).state)
+          (fail "続きが違う")
   where
   neko = [ at 1 1, at 2 1 ]
 

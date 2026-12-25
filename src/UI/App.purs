@@ -1,123 +1,290 @@
--- | タイトルとルールの設定。プレイ画面との行き来も受け持つ。
+-- | タイトルとルールの設定。プレイ画面との行き来、重ねる画面、保存も受け持つ。
 module UI.App (component) where
 
 import Prelude
 
 import App.Load (Loaded)
-import Core.Config (Amount(..), Control(..), Settings, minWordLength)
-import Data.Tuple (Tuple(..))
+import App.Storage (Prefs, Saved)
+import App.Storage as Storage
+import Core.Config (Control(..), Settings, allowed, minWordLength, offers)
+import Core.Records (Records)
+import Core.Records as Records
 import Data.Array as Array
+import Data.Foldable (for_)
+import Data.Int as Int
+import Data.JSDate as JSDate
+import Data.Maybe (Maybe(..), fromMaybe, isJust)
+import Data.String (joinWith)
+import Data.Tuple (Tuple(..))
 import Effect.Aff.Class (class MonadAff)
+import Effect.Class (class MonadEffect)
 import Effect.Random (randomInt)
+import Foreign.Object as Object
 import Halogen as H
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Type.Proxy (Proxy(..))
+import UI.Panel (choice, dialog, howTo)
 import UI.Play as Play
-import UI.Text (boardText, controlText, fill, minWordLengthText, refillText, summary)
+import UI.Text (boardText, controlText, entryText, fill, hintsText, minWordLengthText, refillText, summary, timeLimitText)
 
 data Screen
   = Title
-  | EditRules
-  | Playing Int
+  | Playing Settings Play.Start
 
-type State = { loaded :: Loaded, settings :: Settings, screen :: Screen }
+-- | 今の画面の上に重ねるもの。
+data Overlay
+  = EditRules
+  -- | 閉じたら、そのまま始めるか
+  | HowTo Boolean
+  -- | 記録を消した直後か
+  | EditPrefs Boolean
+  | AskClear
+  | AskDiscard
+
+type State =
+  { loaded :: Loaded
+  , prefs :: Prefs
+  , settings :: Settings
+  , records :: Records
+  , saved :: Maybe Saved
+  , screen :: Screen
+  , overlay :: Maybe Overlay
+  }
 
 data Action
-  = Start
-  | OpenRules
-  | CloseRules
+  = Initialize
+  | Start
+  | Discard
+  | Resume Saved
+  | Open Overlay
+  | Close
   | Choose Settings
+  | SetSound Boolean
+  | ClearRecords
   | FromPlay Play.Output
 
 type Slots = (play :: forall query. H.Slot query Play.Output Unit)
 
 component :: forall query output m. MonadAff m => H.Component query Loaded output m
 component = H.mkComponent
-  { initialState: \loaded -> { loaded, settings: loaded.config.rules.defaults, screen: Title }
+  { initialState: \loaded ->
+      { loaded
+      , prefs: { settings: Nothing, sound: true, seenHowTo: [] }
+      , settings: loaded.config.rules.defaults
+      , records: Object.empty
+      , saved: Nothing
+      , screen: Title
+      , overlay: Nothing
+      }
   , render
-  , eval: H.mkEval H.defaultEval { handleAction = handleAction }
+  , eval: H.mkEval H.defaultEval { handleAction = handleAction, initialize = Just Initialize }
   }
 
 render :: forall m. MonadAff m => State -> H.ComponentHTML Action Slots m
-render { loaded, settings, screen } = case screen of
-  Playing seed ->
-    HH.slot (Proxy :: Proxy "play") unit Play.component
-      { setup: { rules, settings, tiles: loaded.config.tiles, dictionary: loaded.dictionary }
-      , text
-      , ui: loaded.config.ui
-      , seed
-      }
-      FromPlay
-  Title -> title []
-  EditRules -> title [ rulesPanel ]
+render { loaded, prefs, settings, records, saved, screen, overlay } =
+  HH.div_ [ base, maybeOverlay ]
   where
   { rules, text } = loaded.config
   { choices } = rules
 
-  title extra =
-    HH.main_
-      ( [ HH.h1_ [ HH.text text.title ]
-        , HH.p [ HP.id "summary" ] [ HH.text (summary text rules settings) ]
-        , HH.button [ HP.id "start", HE.onClick (const Start) ] [ HH.text text.start ]
-        , HH.button [ HP.id "open-rules", HE.onClick (const OpenRules) ] [ HH.text text.openRules ]
-        ] <> extra
-      )
+  base = case screen of
+    Title -> title
+    Playing chosen start ->
+      HH.slot (Proxy :: Proxy "play") unit Play.component
+        { setup: { rules, settings: chosen, tiles: loaded.config.tiles, dictionary: loaded.dictionary, easy: loaded.easy }
+        , text
+        , ui: loaded.config.ui
+        , start
+        , sound: prefs.sound
+        , best: Records.best rules chosen records
+        }
+        FromPlay
 
-  rulesPanel =
-    HH.div [ HP.class_ (H.ClassName "cover") ]
-      [ HH.div [ HP.class_ (H.ClassName "panel"), HP.attr (HH.AttrName "role") "dialog" ]
-          [ HH.h2_ [ HH.text text.rulesHeading ]
-          , choice "control" text.control choices.control (controlText text) _.control _ { control = _ }
-          -- 制限時間がないと終わらないので、補充の無制限は選べない
-          , choice "refill" text.refill (Array.filter (_ /= Unlimited) choices.refill) (refillText text) _.refill _ { refill = _ }
-          , choice "board" text.board choices.board (boardText text) _.board _ { board = _ }
-          , case settings.control of
-              Trace -> choice "min-word-length" text.minWordLength choices.minWordLength (minWordLengthText text) _.minWordLength _ { minWordLength = _ }
-              _ -> HH.fieldset_
-                [ HH.legend_ [ HH.text text.minWordLength ]
-                , HH.p_ [ HH.text (fill text.minWordLengthFixed [ Tuple "count" (show (minWordLength rules settings)) ]) ]
-                ]
-          , HH.footer_
-              [ HH.button [ HP.id "reset-rules", HE.onClick (const (Choose rules.defaults)) ] [ HH.text text.resetRules ]
-              , HH.button [ HP.id "close-rules", HE.onClick (const CloseRules) ] [ HH.text text.closeRules ]
-              ]
+  title =
+    HH.main_
+      [ HH.h1_ [ HH.text text.title ]
+      , HH.p [ HP.id "summary" ] [ HH.text (summary text rules settings) ]
+      , case saved of
+          Just game -> button "resume" (Resume game) text.resume
+          Nothing -> HH.text ""
+      , button "start" Start text.start
+      , button "open-rules" (Open EditRules) text.openRules
+      , HH.footer_
+          [ button "open-how-to" (Open (HowTo false)) text.howTo
+          , button "open-prefs" (Open (EditPrefs false)) text.prefs
+          ]
+      , HH.section [ HP.id "records" ]
+          [ HH.h2_ [ HH.text text.records ]
+          , case Records.for rules settings records of
+              [] -> HH.p_ [ HH.text text.noRecords ]
+              entries -> HH.ol_ (map (\entry -> HH.li_ [ HH.text (entryText text entry) ]) entries)
           ]
       ]
 
-  choice
-    :: forall a slots
-     . Eq a
-    => String
-    -> String
-    -> Array a
-    -> (a -> String)
-    -> (Settings -> a)
-    -> (Settings -> a -> Settings)
-    -> HH.HTML slots Action
-  choice name label options describe get set =
-    HH.fieldset_
-      ( [ HH.legend_ [ HH.text label ] ] <> map
-          ( \option -> HH.label_
-              [ HH.input
-                  [ HP.type_ HP.InputRadio
-                  , HP.name name
-                  , HP.checked (get settings == option)
-                  , HE.onChange (const (Choose (set settings option)))
-                  ]
-              , HH.span_ [ HH.text (describe option) ]
-              ]
-          )
-          options
-      )
+  button :: forall slots. String -> Action -> String -> HH.HTML slots Action
+  button id action label = HH.button [ HP.id id, HE.onClick (const action) ] [ HH.text label ]
+
+  maybeOverlay = case overlay of
+    Nothing -> HH.text ""
+    Just EditRules -> dialog false rulesPanel
+    Just (HowTo _) -> dialog true (howTo text rules playing <> [ closing ])
+    Just (EditPrefs cleared) -> dialog true
+      [ HH.h2_ [ HH.text text.prefs ]
+      , choice
+          { name: "sound"
+          , label: text.sound
+          , options: [ true, false ]
+          , describe: if _ then text.soundOn else text.soundOff
+          , enabled: const true
+          , note: ""
+          , current: prefs.sound
+          , choose: SetSound
+          }
+      , button "clear-records" (Open AskClear) text.clearRecords
+      , HH.p [ HP.attr (HH.AttrName "role") "status" ] [ HH.text (if cleared then text.cleared else "") ]
+      , closing
+      ]
+    Just AskClear -> dialog true (question text.confirmClear ClearRecords (Open (EditPrefs false)))
+    Just AskDiscard -> dialog false (question text.confirmDiscard Discard Close)
+
+  closing = HH.footer_ [ button "close" Close text.close ]
+
+  question words yes no =
+    [ HH.p_ [ HH.text words ], HH.footer_ [ button "yes" yes text.yes, button "no" no text.no ] ]
+
+  -- 途中のプレイは、始めたときの設定のまま続く
+  playing = case screen of
+    Playing chosen _ -> chosen
+    Title -> settings
+
+  rulesPanel =
+    [ HH.h2_ [ HH.text text.rulesHeading ]
+    , rule "control" text.control choices.control (controlText text) settings.control settings { control = _ }
+    , rule "time-limit" text.timeLimit choices.timeLimitSeconds (timeLimitText text) settings.timeLimitSeconds
+        (withinLimit <<< settings { timeLimitSeconds = _ })
+    , choice
+        { name: "refill"
+        , label: text.refill
+        , options: choices.refill
+        , describe: refillText text
+        , enabled: allowed settings
+        , note: if Array.all (allowed settings) choices.refill then "" else text.refillNeedsTime
+        , current: settings.refill
+        , choose: Choose <<< settings { refill = _ }
+        }
+    , rule "board" text.board choices.board (boardText text) settings.board settings { board = _ }
+    , case settings.control of
+        Trace -> rule "min-word-length" text.minWordLength choices.minWordLength (minWordLengthText text) settings.minWordLength
+          settings { minWordLength = _ }
+        _ -> HH.fieldset_
+          [ HH.legend_ [ HH.text text.minWordLength ]
+          , HH.p_ [ HH.text (fill text.minWordLengthFixed [ Tuple "count" (show (minWordLength rules settings)) ]) ]
+          ]
+    , rule "hints" text.hints choices.hints (hintsText text) settings.hints settings { hints = _ }
+    , HH.footer_ [ button "reset-rules" (Choose rules.defaults) text.resetRules, button "close-rules" Close text.closeRules ]
+    ]
+
+  rule :: forall a slots. Eq a => String -> String -> Array a -> (a -> String) -> a -> (a -> Settings) -> HH.HTML slots Action
+  rule name label options describe current set =
+    choice { name, label, options, describe, enabled: const true, note: "", current, choose: Choose <<< set }
+
+  -- 無制限のまま制限時間をなくしたら、補充を選べる値に戻す
+  withinLimit changed
+    | allowed changed changed.refill = changed
+    | allowed changed rules.defaults.refill = changed { refill = rules.defaults.refill }
+    | otherwise = changed { refill = fromMaybe changed.refill (Array.find (allowed changed) choices.refill) }
 
 handleAction :: forall output m. MonadAff m => Action -> H.HalogenM State Action Slots output m Unit
 handleAction = case _ of
+  Initialize -> do
+    rules <- H.gets _.loaded.config.rules
+    prefs <- H.liftEffect (Storage.load Storage.prefs)
+    records <- H.liftEffect (Storage.load Storage.records)
+    saved <- H.liftEffect (Storage.load Storage.game)
+    for_ prefs \stored -> H.modify_ _
+      { prefs = stored
+      , settings = fromMaybe rules.defaults (Array.find (offers rules) (Array.fromFoldable stored.settings))
+      }
+    for_ records \stored -> H.modify_ _ { records = stored }
+    H.modify_ _ { saved = Array.find (offers rules <<< _.settings) (Array.fromFoldable saved) }
+
   Start -> do
-    seed <- H.liftEffect (randomInt 0 2147483647)
-    H.modify_ _ { screen = Playing seed }
-  OpenRules -> H.modify_ _ { screen = EditRules }
-  CloseRules -> H.modify_ _ { screen = Title }
-  Choose settings -> H.modify_ _ { settings = settings }
-  FromPlay Play.ToTitle -> H.modify_ _ { screen = Title }
+    saved <- H.gets _.saved
+    if isJust saved then handleAction (Open AskDiscard) else begin
+
+  Discard -> do
+    forget
+    H.modify_ _ { overlay = Nothing }
+    begin
+
+  Resume saved -> H.modify_ _ { screen = Playing saved.settings (Play.Resume saved.state) }
+
+  Open overlay -> H.modify_ _ { overlay = Just overlay }
+
+  Close -> do
+    { overlay, settings } <- H.get
+    H.modify_ _ { overlay = Nothing }
+    case overlay of
+      Just (HowTo true) -> do
+        changePrefs \prefs -> prefs { seenHowTo = Array.snoc prefs.seenHowTo settings.control }
+        begin
+      _ -> pure unit
+
+  Choose settings -> do
+    H.modify_ _ { settings = settings }
+    changePrefs _ { settings = Just settings }
+
+  SetSound sound -> changePrefs _ { sound = sound }
+
+  ClearRecords -> do
+    H.liftEffect (Storage.remove Storage.records)
+    H.modify_ _ { records = Object.empty, overlay = Just (EditPrefs true) }
+
+  FromPlay output -> case output of
+    Play.Progress state -> whilePlaying \settings -> do
+      let saved = { settings, state }
+      H.modify_ _ { saved = Just saved }
+      H.liftEffect (Storage.save Storage.game saved)
+    Play.Ended state -> whilePlaying \settings -> do
+      forget
+      when (state.score > 0) do
+        { records, loaded: { config: { rules } } } <- H.get
+        date <- today
+        let added = Records.insert rules settings (Records.entryOf date state) records
+        H.modify_ _ { records = added }
+        H.liftEffect (Storage.save Storage.records added)
+    Play.OpenHowTo -> handleAction (Open (HowTo false))
+    Play.OpenPrefs -> handleAction (Open (EditPrefs false))
+    Play.ToTitle -> H.modify_ _ { screen = Title }
+  where
+  -- その操作で初めて遊ぶときは、先に遊び方を見せる
+  begin = do
+    { prefs, settings } <- H.get
+    if Array.elem settings.control prefs.seenHowTo then do
+      seed <- H.liftEffect (randomInt 0 2147483647)
+      H.modify_ _ { screen = Playing settings (Play.New seed) }
+    else H.modify_ _ { overlay = Just (HowTo true) }
+
+  forget = do
+    H.liftEffect (Storage.remove Storage.game)
+    H.modify_ _ { saved = Nothing }
+
+  changePrefs change = do
+    prefs <- H.gets (change <<< _.prefs)
+    H.modify_ _ { prefs = prefs }
+    H.liftEffect (Storage.save Storage.prefs prefs)
+
+  whilePlaying run = H.gets _.screen >>= case _ of
+    Playing settings _ -> run settings
+    Title -> pure unit
+
+-- | 端末の時計での今日の日付。
+today :: forall m. MonadEffect m => m String
+today = H.liftEffect do
+  date <- JSDate.now
+  year <- JSDate.getFullYear date
+  month <- JSDate.getMonth date
+  day <- JSDate.getDate date
+  pure (joinWith "/" (map (show <<< Int.round) [ year, month + 1.0, day ]))

@@ -18,6 +18,7 @@ import Data.Array ((!!))
 import Data.Array as Array
 import Data.Either (Either, either)
 import Data.Maybe (Maybe(..), maybe)
+import Data.Set as Set
 import Data.String (joinWith)
 import Data.String.CodePoints as String
 import Effect.Aff (Aff)
@@ -47,7 +48,7 @@ failLeft = either (liftEffect <<< throw <<< show) pure
 setupWith :: Tiles -> Config -> Array String -> Aff Setup
 setupWith tiles config list = do
   dictionary <- failLeft (parse tiles (joinWith "\n" list))
-  pure { rules: config.rules, settings: config.rules.defaults, tiles, dictionary }
+  pure { rules: config.rules, settings: config.rules.defaults, tiles, dictionary, easy: Set.empty }
 
 -- | 上の段から順に書いた文字で盤面を作る。空きは「.」で書く。
 boardOf :: Array String -> Board

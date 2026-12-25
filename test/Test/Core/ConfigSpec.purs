@@ -2,11 +2,12 @@ module Test.Core.ConfigSpec (spec) where
 
 import Prelude
 
-import Core.Config (ConfigError(..), Problem(..), Sources, parseConfig, parseRules, parseTiles)
+import Core.Config (Amount(..), ConfigError(..), Problem(..), Sources, offers, parseConfig, parseRules, parseTiles)
 import Core.Dictionary (parse)
 import Core.Dictionary (contains) as Dictionary
 import Data.Array as Array
 import Data.Either (Either(..))
+import Data.Maybe (Maybe(..))
 import Data.String (Pattern(..), Replacement(..), contains, replace, split)
 import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
@@ -23,6 +24,23 @@ spec = describe "Core.Config" do
     source <- liftEffect (readTextFile UTF8 ("public/" <> config.dictionary.wordList))
     void (failLeft (parse config.tiles source))
 
+  it "やさしい語は、すべて単語の一覧にある" do
+    config <- shipped
+    source <- liftEffect (readTextFile UTF8 ("public/" <> config.dictionary.wordList))
+    easy <- liftEffect (readTextFile UTF8 ("public/" <> config.dictionary.easyWordList))
+    dictionary <- failLeft (parse config.tiles source)
+    let list = Array.filter (_ /= "") (split (Pattern "\n") easy)
+    Array.length list `shouldSatisfy` (_ > 0)
+    Array.filter (not <<< Dictionary.contains dictionary) list `shouldEqual` []
+
+  it "補充の無制限は、制限時間があるときだけ認める" do
+    { rules } <- shipped
+    let endless = rules.defaults { refill = Unlimited }
+    offers rules rules.defaults `shouldEqual` true
+    offers rules endless `shouldEqual` false
+    offers rules (endless { timeLimitSeconds = Just 60 }) `shouldEqual` true
+    offers rules (rules.defaults { hints = Limited 99 }) `shouldEqual` false
+
   it "単語の一覧に、除外する語が入っていない" do
     config <- shipped
     source <- liftEffect (readTextFile UTF8 ("public/" <> config.dictionary.wordList))
@@ -31,7 +49,7 @@ spec = describe "Core.Config" do
     Array.filter (Dictionary.contains dictionary) (split (Pattern "\n") excluded) `shouldEqual` []
 
   it "項目の不足を、項目名つきで拒む" $
-    rejects parseRules _.rules "\"maxWordLength\": 8," "" "maxWordLength" (_ == Missing)
+    rejects parseRules _.rules "\"maxWordLength\": 8," "" "maxWordLength" (_ == Absent)
 
   it "型違いを、項目名つきで拒む" $
     rejects parseRules _.rules "\"exponent\": 2" "\"exponent\": \"2\"" "score.exponent" isWrongType
