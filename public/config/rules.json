@@ -1,5 +1,6 @@
 {
   "defaults": {
+    "control": "trace",
     "timeLimitSeconds": null,
     "refill": 30,
     "board": { "columns": 5, "rows": 6 },
@@ -7,6 +8,7 @@
     "hints": 3
   },
   "choices": {
+    "control": ["trace"],
     "timeLimitSeconds": [null, 60, 120, 180, 300],
     "refill": [0, 30, 70, "unlimited"],
     "board": [

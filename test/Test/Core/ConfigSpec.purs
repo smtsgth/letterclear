@@ -2,11 +2,12 @@ module Test.Core.ConfigSpec (spec) where
 
 import Prelude
 
-import Core.Config (ConfigError(..), Problem(..), parseConfig, parseRules, parseTiles)
+import Core.Config (ConfigError(..), Problem(..), Sources, parseConfig, parseRules, parseTiles)
 import Core.Dictionary (parse)
 import Data.Array as Array
 import Data.Either (Either(..))
 import Data.String (Pattern(..), Replacement(..), contains, replace)
+import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
 import Node.Encoding (Encoding(..))
 import Node.FS.Sync (readTextFile)
@@ -58,6 +59,15 @@ spec = describe "Core.Config" do
     OutOfRange _ -> true
     _ -> false
 
+  rejects
+    :: forall a
+     . (String -> Either ConfigError a)
+    -> (Sources -> String)
+    -> String
+    -> String
+    -> String
+    -> (Problem -> Boolean)
+    -> Aff Unit
   rejects parser pick from to field expected = do
     source <- pick <$> readSources
     source `shouldSatisfy` contains (Pattern from)

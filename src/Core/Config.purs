@@ -2,8 +2,10 @@
 module Core.Config
   ( Amount(..)
   , BoardSize
+  , Choices
   , Config
   , ConfigError(..)
+  , Control(..)
   , DictionaryInfo
   , Location
   , Problem(..)
@@ -49,11 +51,20 @@ instance Show Amount where
   show (Limited n) = "(Limited " <> show n <> ")"
   show Unlimited = "Unlimited"
 
+-- | 遊び方の操作。増やすと、対応が要る場所をコンパイラーが教える。
+data Control = Trace
+
+derive instance Eq Control
+
+instance Show Control where
+  show Trace = "Trace"
+
 type BoardSize = { columns :: Int, rows :: Int }
 
 -- | 遊ぶ人が選べるルール。1回のプレイの間は変わらない。
 type Settings =
-  { timeLimitSeconds :: Maybe Int
+  { control :: Control
+  , timeLimitSeconds :: Maybe Int
   , refill :: Amount
   , board :: BoardSize
   , minWordLength :: Int
@@ -61,7 +72,8 @@ type Settings =
   }
 
 type Choices =
-  { timeLimitSeconds :: Array (Maybe Int)
+  { control :: Array Control
+  , timeLimitSeconds :: Array (Maybe Int)
   , refill :: Array Amount
   , board :: Array BoardSize
   , minWordLength :: Array Int
@@ -199,6 +211,7 @@ parseRules = parseFile configPaths.rules \at json -> do
     offered name value options =
       check (Array.elem value options) (child (child at "defaults") name)
         "choices にある値から選んでください"
+  offered "control" defaults.control choices.control
   offered "timeLimitSeconds" defaults.timeLimitSeconds choices.timeLimitSeconds
   offered "refill" defaults.refill choices.refill
   offered "board" defaults.board choices.board
@@ -210,29 +223,35 @@ parseRules = parseFile configPaths.rules \at json -> do
   pure { defaults, choices, maxWordLength, score, allowRepeatedWords }
   where
   settings maxWordLength at json = do
+    control <- key "control" controlOf at json
     timeLimitSeconds <- key "timeLimitSeconds" (nullable (atLeast 1)) at json
     refill <- key "refill" amount at json
     board <- key "board" boardSize at json
-    minWordLength <- key "minWordLength" (between 1 maxWordLength) at json
+    minWordLength <- key "minWordLength" (within 1 maxWordLength) at json
     hints <- key "hints" amount at json
-    pure { timeLimitSeconds, refill, board, minWordLength, hints }
+    pure { control, timeLimitSeconds, refill, board, minWordLength, hints }
 
   choicesOf maxWordLength at json = do
+    control <- key "control" (array controlOf) at json
     timeLimitSeconds <- key "timeLimitSeconds" (array (nullable (atLeast 1))) at json
     refill <- key "refill" (array amount) at json
     board <- key "board" (array boardSize) at json
-    minWordLength <- key "minWordLength" (array (between 1 maxWordLength)) at json
+    minWordLength <- key "minWordLength" (array (within 1 maxWordLength)) at json
     hints <- key "hints" (array amount) at json
-    pure { timeLimitSeconds, refill, board, minWordLength, hints }
+    pure { control, timeLimitSeconds, refill, board, minWordLength, hints }
+
+  controlOf at json = string at json >>= case _ of
+    "trace" -> Right Trace
+    _ -> Left (ConfigError at (OutOfRange "\"trace\" にしてください"))
 
   scoreOf at json = do
-    exponent <- key "exponent" (between 0 5) at json
+    exponent <- key "exponent" (within 0 5) at json
     coefficient <- key "coefficient" (atLeast 1) at json
     pure { exponent, coefficient }
 
   boardSize at json = do
-    columns <- key "columns" (between 1 20) at json
-    rows <- key "rows" (between 1 20) at json
+    columns <- key "columns" (within 1 20) at json
+    rows <- key "rows" (within 1 20) at json
     pure { columns, rows }
 
 parseTiles :: String -> Either ConfigError Tiles
@@ -249,7 +268,7 @@ parseTiles = parseFile configPaths.tiles \at json -> do
   where
   tile at json = do
     letter <- key "letter" oneLetter at json
-    weight <- key "weight" (between 0 1000000) at json
+    weight <- key "weight" (within 0 1000000) at json
     pure { letter, weight }
 
   letterMap at json = do
@@ -356,8 +375,8 @@ atLeast low at json = do
   check (value >= low) at (show low <> "以上にしてください")
   pure value
 
-between :: Int -> Int -> Decoder Int
-between low high at json = do
+within :: Int -> Int -> Decoder Int
+within low high at json = do
   value <- int at json
   check (value >= low && value <= high) at (show low <> "以上" <> show high <> "以下にしてください")
   pure value

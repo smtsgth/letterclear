@@ -55,18 +55,17 @@ letters = map String.singleton <<< String.toCodePointArray
 
 -- | 1行1語の一覧を読む。二分探索が誤らないよう、並び順も確かめる。
 parse :: Tiles -> String -> Either DictionaryError Dictionary
-parse tiles source
-  | Array.null list = Left Empty
-  | otherwise =
-      case Array.findIndex identity outOfOrder, Array.findIndex unknown list of
-        Just index, _ -> Left (OutOfOrder (index + 2))
-        _, Just index -> Left (UnknownLetter (index + 1))
-        _, _ -> Right (Dictionary list)
-      where
-      list = Array.filter (_ /= "") (split (Pattern "\n") source)
-      outOfOrder = Array.zipWith (>=) list (Array.drop 1 list)
-      known = Object.fromFoldable (map (\tile -> Tuple tile.letter unit) tiles.tiles)
-      unknown word = Array.any (\letter -> not (Object.member letter known)) (letters word)
+parse tiles source =
+  case Array.findIndex identity outOfOrder, Array.findIndex unknown list of
+    _, _ | Array.null list -> Left Empty
+    Just index, _ -> Left (OutOfOrder (index + 2))
+    _, Just index -> Left (UnknownLetter (index + 1))
+    _, _ -> Right (Dictionary list)
+  where
+  list = Array.filter (_ /= "") (split (Pattern "\n") source)
+  outOfOrder = Array.zipWith (>=) list (Array.drop 1 list)
+  known = Object.fromFoldable (map (\tile -> Tuple tile.letter unit) tiles.tiles)
+  unknown word = Array.any (\letter -> not (Object.member letter known)) (letters word)
 
 -- | 一覧の中で word 以上になる最初の位置。
 lowerBound :: Array String -> String -> Int

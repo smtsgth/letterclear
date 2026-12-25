@@ -19,7 +19,7 @@ import Core.Random (Gen, weighted)
 import Data.Array ((!!))
 import Data.Array as Array
 import Data.Foldable (foldl)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe, fromMaybe)
 import Data.Tuple (Tuple(..))
 
 type Tile = { id :: Int, letter :: String }

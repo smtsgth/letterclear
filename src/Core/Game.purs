@@ -91,25 +91,25 @@ play :: Path -> Game -> Either Rejection { game :: Game, events :: Array Event }
 play path { setup, state } =
   case validate { min: setup.settings.minWordLength, max: setup.rules.maxWordLength } state.board path of
     Left problem -> Left (InvalidPath problem)
-    Right tiles
-      | not (contains setup.dictionary word) -> Left (NotInDictionary word)
-      | used && not setup.rules.allowRepeatedWords -> Left (AlreadyUsed word)
-      | otherwise ->
-          Right
-            { game:
-                { setup
-                , state:
-                    { board: filled.board
-                    , supply: filled.supply
-                    , score: state.score + made.points
-                    , made: Array.snoc state.made made
-                    }
-                }
-            , events: [ Made made, Removed ids, Added filled.added ]
-            }
-          where
-          word = joinWith "" (map _.letter tiles)
-          used = Array.any (\m -> m.word == word) state.made
-          made = { word, points: points setup.rules.score (Array.length tiles) }
-          ids = map _.id tiles
-          filled = refill setup.tiles.tiles (remove ids state.board) state.supply
+    Right tiles ->
+      let
+        word = joinWith "" (map _.letter tiles)
+        used = Array.any (\m -> m.word == word) state.made
+        made = { word, points: points setup.rules.score (Array.length tiles) }
+        ids = map _.id tiles
+        filled = refill setup.tiles.tiles (remove ids state.board) state.supply
+      in
+        if not (contains setup.dictionary word) then Left (NotInDictionary word)
+        else if used && not setup.rules.allowRepeatedWords then Left (AlreadyUsed word)
+        else Right
+          { game:
+              { setup
+              , state:
+                  { board: filled.board
+                  , supply: filled.supply
+                  , score: state.score + made.points
+                  , made: Array.snoc state.made made
+                  }
+              }
+          , events: [ Made made, Removed ids, Added filled.added ]
+          }

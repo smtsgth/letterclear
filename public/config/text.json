@@ -5,7 +5,7 @@
   "refillLeft": "補充 残り{count}個",
   "refillUnlimited": "補充 無制限",
   "restart": "最初から",
-  "guide": "となり合う駒をなぞって、単語を作ってください",
+  "guide": "駒をなぞって単語を作ってください",
   "made": "「{word}」 +{points}点",
   "notInDictionary": "「{word}」は辞書にありません",
   "alreadyUsed": "「{word}」は使用済みです",

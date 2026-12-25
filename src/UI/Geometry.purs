@@ -21,19 +21,18 @@ type Box = { left :: Number, bottom :: Number, width :: Number }
 
 -- | 斜めになぞりやすいよう、マスの中心から radius(マスの幅に対する比)以内だけを拾う。
 cellAt :: Number -> BoardSize -> Box -> Point -> Maybe Pos
-cellAt radius size box point
-  | inside && near = Just { column, row }
-  | otherwise = Nothing
-      where
-      cell = box.width / Int.toNumber size.columns
-      x = (point.x - box.left) / cell
-      y = (box.bottom - point.y) / cell
-      column = Int.floor x
-      row = Int.floor y
-      dx = x - Int.toNumber column - 0.5
-      dy = y - Int.toNumber row - 0.5
-      inside = column >= 0 && column < size.columns && row >= 0 && row < size.rows
-      near = sqrt (dx * dx + dy * dy) <= radius
+cellAt radius size box point =
+  if inside && near then Just { column, row } else Nothing
+  where
+  cell = box.width / Int.toNumber size.columns
+  x = (point.x - box.left) / cell
+  y = (box.bottom - point.y) / cell
+  column = Int.floor x
+  row = Int.floor y
+  dx = x - Int.toNumber column - 0.5
+  dy = y - Int.toNumber row - 0.5
+  inside = column >= 0 && column < size.columns && row >= 0 && row < size.rows
+  near = sqrt (dx * dx + dy * dy) <= radius
 
 -- | 速く動かしても途中のマスを飛ばさないよう、2点の間を細かくたどる。
 cellsBetween :: Number -> BoardSize -> Box -> Point -> Point -> Array Pos
