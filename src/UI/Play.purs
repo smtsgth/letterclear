@@ -8,11 +8,12 @@ module UI.Play
 
 import Prelude
 
-import Core.Board (Placed, Pos, Tile, placed, tileAt)
+import Core.Board (Placed, Pos, Tile, cells, placed, tileAt)
 import Core.Config (Amount(..), BoardSize, Control, Sounds, Text, Ui)
 import Core.Config as Config
 import Core.Game (Game, Hint, Move(..))
 import Core.Game as Game
+import Core.Mode.Place as Place
 import Core.Mode.Swap (swapped)
 import Core.State (Event(..), Rejection(..), Setup)
 import Core.State (State) as S
@@ -70,6 +71,8 @@ data Phase
   | Moving
   | Shaking (Array Pos)
   | Vanishing (Array Int)
+  -- | できた単語の駒を示すだけで、消さない
+  | Praising (Array Int)
   -- | 盤面を隠し、時計を止めている間
   | Paused
   | Asking Question
@@ -173,14 +176,18 @@ boardRef = H.RefLabel "board"
 handRef :: H.RefLabel
 handRef = H.RefLabel "hand"
 
--- | 手持ちは、横1段の盤面とみなして場所を調べる。
-handSize :: Setup -> BoardSize
-handSize setup = { columns: setup.rules.modes.place.handSize, rows: 1 }
+-- | 手持ちは、小さな盤面とみなして場所を調べる。多いときは何段かに分ける。
+handSize :: Setup -> Ui -> BoardSize
+handSize setup ui = { columns: ceilDiv capacity rows, rows }
+  where
+  capacity = Place.handCapacity setup
+  rows = ceilDiv capacity ui.handRowMax
+  ceilDiv a b = (a + b - 1) / b
 
 render :: forall slots m. State -> H.ComponentHTML Action slots m
 render state =
   HH.div
-    [ HP.class_ (H.ClassName "play")
+    [ HP.classes (map H.ClassName [ "play", controlClass control ])
     , HP.style variables
     , HE.handler (Web.EventType "pointerdown") Press
     , HE.handler (Web.EventType "pointermove") Move
@@ -200,14 +207,17 @@ render state =
             , HH.dd [ HP.id "refill" ] [ HH.text supplyText ]
             ]
         ]
-    , HH.div [ HP.id "word" ] [ HH.text (joinWith "" (letters selection)) ]
+    -- 置く操作では文字を選ばないので、場所を手持ちに回す
+    , if control == Config.Place then HH.text ""
+      else HH.div [ HP.id "word" ] [ HH.text (joinWith "" (letters selection)) ]
     , HH.p [ HP.id "message", HP.attr (HH.AttrName "role") "status" ] [ HH.text state.message ]
     , HH.div
         [ HP.id "board"
         , HP.ref boardRef
-        , HP.classes (map H.ClassName ([ controlClass control ] <> if isShaking then [ "shaking" ] else []))
+        , HP.classes (if isShaking then [ H.ClassName "shaking" ] else [])
         ]
-        [ HK.div [ HP.id "tiles" ] (map tile (Array.sortWith _.tile.id (placed game.board)))
+        [ HH.div_ (map (\pos -> HH.div [ HP.class_ (H.ClassName "cell"), HP.style (position pos) ] []) (cells game.board))
+        , HK.div [ HP.id "tiles" ] (map tile (Array.sortWith _.tile.id (placed game.board)))
         , line
         , HH.div_ target
         ]
@@ -246,6 +256,7 @@ render state =
   control = setup.settings.control
   game = state.game.state
   size = game.board.size
+  hand = handSize setup ui
 
   scoreText points = fill text.score [ Tuple "points" (show points) ]
 
@@ -316,9 +327,10 @@ render state =
   variables = joinWith ";"
     [ "--columns:" <> show size.columns
     , "--rows:" <> show size.rows
-    -- 縦に収める段の数。置く操作では、手持ちの1段が加わる
-    , "--stack:" <> show (if control == Config.Place then size.rows + 1 else size.rows)
-    , "--hand:" <> show (handSize setup).columns
+    -- 縦に収める段の数。置く操作では、手持ちの段が加わる
+    , "--stack:" <> show (if control == Config.Place then size.rows + hand.rows else size.rows)
+    , "--hand:" <> show hand.columns
+    , "--hand-rows:" <> show hand.rows
     , "--min-tile:" <> show ui.minTilePx <> "px"
     , "--max-tile:" <> show ui.maxTilePx <> "px"
     , "--vanish:" <> show ui.vanishMs <> "ms"
@@ -341,6 +353,7 @@ render state =
     selected = if Array.elem pos selection || state.gesture.pressed == Just pos then [ "selected" ] else []
     vanishing = case state.phase of
       Vanishing ids | Array.elem id ids -> [ "vanishing" ]
+      Praising ids | Array.elem id ids -> [ "selected" ]
       _ -> []
     hinted = if (Array.elem pos <<< _.cells <$> state.hint) == Just true then [ "hinted" ] else []
 
@@ -429,9 +442,10 @@ handleAction = case _ of
     cell <- boardCell state pointer.point
     case state.setup.settings.control of
       Config.Place -> do
-        slot <- locate handRef (cellAt wholeCell (handSize state.setup) <@> pointer.point)
+        let hand = handSize state.setup state.ui
+        slot <- locate handRef (cellAt wholeCell hand <@> pointer.point)
         let
-          picked = slot >>= \{ column } -> state.game.state.hand !! column
+          picked = slot >>= \{ column, row } -> state.game.state.hand !! ((hand.rows - 1 - row) * hand.columns + column)
         H.modify_ _
           { held = case picked of
               Just { id } -> Just { id, at: Nothing }
@@ -570,13 +584,8 @@ play move = do
           H.modify_ _ { phase = Moving }
           show' state
           wait ui.moveMs
-        Cleared { made, ids } -> do
-          chime _.made
-          H.modify_ _
-            { phase = Vanishing ids
-            , message = fill text.made [ Tuple "word" made.word, Tuple "points" (show made.points) ]
-            }
-          wait ui.vanishMs
+        Cleared { made, ids } -> celebrate made (Vanishing ids)
+        Kept { made, ids } -> celebrate made (Praising ids)
         Settled state -> do
           H.modify_ _ { phase = Moving }
           show' state
@@ -584,6 +593,16 @@ play move = do
       movesLeft <- H.gets (Game.movesLeft <<< _.game)
       H.modify_ _ { movesLeft = movesLeft }
       conclude
+
+  where
+  celebrate made phase = do
+    { text, ui } <- H.get
+    chime _.made
+    H.modify_ _
+      { phase = phase
+      , message = fill text.made [ Tuple "word" made.word, Tuple "points" (show made.points) ]
+      }
+    wait ui.vanishMs
 
 -- | 1手が済んだ後、続けるか、終わるか、中断するかを決める。
 conclude :: forall slots m. MonadAff m => H.HalogenM State Action slots Output m Unit

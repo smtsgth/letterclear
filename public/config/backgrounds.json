@@ -1,0 +1,13 @@
+[
+  {"id": "shu", "name": "朱の無地", "color": "#7d1a22", "panel": "#591017", "image": null},
+  {"id": "seigaiha", "name": "青海波", "color": "#17406b", "panel": "#0e2a48", "image": "backgrounds/seigaiha.svg"},
+  {"id": "asanoha", "name": "麻の葉", "color": "#1f5a41", "panel": "#123b2a", "image": "backgrounds/asanoha.svg"},
+  {"id": "ichimatsu", "name": "市松", "color": "#33414a", "panel": "#1f2a31", "image": "backgrounds/ichimatsu.svg"},
+  {"id": "shippo", "name": "七宝", "color": "#53306b", "panel": "#371e49", "image": "backgrounds/shippo.svg"},
+  {"id": "yagasuri", "name": "矢絣", "color": "#6b2a4e", "panel": "#481a33", "image": "backgrounds/yagasuri.svg"},
+  {"id": "kikko", "name": "亀甲", "color": "#63431f", "panel": "#432c12", "image": "backgrounds/kikko.svg"},
+  {"id": "sakura", "name": "桜", "color": "#7a2d4f", "panel": "#521b34", "image": "backgrounds/sakura.svg"},
+  {"id": "hoshizora", "name": "星空", "color": "#141b3d", "panel": "#262f5e", "image": "backgrounds/hoshizora.svg"},
+  {"id": "take", "name": "竹", "color": "#2c5a2a", "panel": "#1b3b1a", "image": "backgrounds/take.svg"},
+  {"id": "yuki", "name": "雪", "color": "#3b5876", "panel": "#253a50", "image": "backgrounds/yuki.svg"}
+]

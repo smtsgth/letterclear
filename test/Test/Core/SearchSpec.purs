@@ -24,7 +24,7 @@ spec = describe "Core.Search" do
     dictionary <- failLeft (parse tiles "ああい\nあい\nあいう\nいう\nいうあ\nうあいう\nうう")
     liftEffect $ quickCheck' 50 \seed -> do
       let
-        board = (refill tiles.tiles (empty { columns: 3, rows: 2 }) { remaining: Limited 5, nextId: 0, gen: fromSeed seed }).board
+        board = (refill tiles.tiles (empty { size: { columns: 3, rows: 2 }, missing: [] }) { remaining: Limited 5, nextId: 0, gen: fromSeed seed }).board
         accept = contains dictionary
         spell path = case validate range board path of
           Left _ -> []

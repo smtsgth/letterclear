@@ -1,13 +1,16 @@
 -- | 盤面と、駒の削除、落下、補充。どのマスも空きにできる。
+-- | 「空き」は駒が入っていないマス、「欠け」は盤面の形にないマスのこと。
 module Core.Board
   ( Board
+  , module Config
   , Placed
-  , Pos
   , Supply
   , Tile
+  , cells
   , draw
   , drawMany
   , empty
+  , exists
   , gaps
   , placed
   , put
@@ -19,7 +22,8 @@ module Core.Board
 
 import Prelude
 
-import Core.Config (Amount(..), BoardSize, TileWeight)
+import Core.Config (Amount(..), BoardShape, BoardSize, Pos, TileWeight)
+import Core.Config (Pos) as Config
 import Core.Random (Gen, weighted)
 import Data.Array ((!!))
 import Data.Array as Array
@@ -29,19 +33,21 @@ import Data.Tuple (Tuple(..))
 
 type Tile = { id :: Int, letter :: String }
 
--- | 列は左から、段は下から、どちらも 0 から数える。
-type Pos = { column :: Int, row :: Int }
-
 type Placed = { tile :: Tile, pos :: Pos }
 
--- | 列ごとに、マスを下から上へ並べる。
-type Board = { size :: BoardSize, columns :: Array (Array (Maybe Tile)) }
+-- | 列ごとに、マスを下から上へ並べる。欠けも Nothing で場所を取る。
+type Board = { size :: BoardSize, missing :: Array Pos, columns :: Array (Array (Maybe Tile)) }
 
 -- | これから出てくる駒の元。
 type Supply = { remaining :: Amount, nextId :: Int, gen :: Gen }
 
-empty :: BoardSize -> Board
-empty size = { size, columns: Array.replicate size.columns (Array.replicate size.rows Nothing) }
+empty :: BoardShape -> Board
+empty { size, missing } = { size, missing, columns: Array.replicate size.columns (Array.replicate size.rows Nothing) }
+
+-- | 盤面の中にあり、欠けていないマスか。
+exists :: Board -> Pos -> Boolean
+exists { size, missing } pos =
+  pos.column >= 0 && pos.column < size.columns && pos.row >= 0 && pos.row < size.rows && not (Array.elem pos missing)
 
 tileAt :: Board -> Pos -> Maybe Tile
 tileAt board pos = join (board.columns !! pos.column >>= (_ !! pos.row))
@@ -52,34 +58,34 @@ put pos tile board = board
       (Array.modifyAt pos.column (\column -> fromMaybe column (Array.updateAt pos.row tile column)) board.columns)
   }
 
--- | 下の段から、同じ段では左の列から並べた、すべてのマス。
-cells :: BoardSize -> Array Pos
-cells size = do
-  row <- Array.range 0 (size.rows - 1)
-  column <- Array.range 0 (size.columns - 1)
+-- | 下の段から、同じ段では左の列から並べた、欠けていないすべてのマス。
+cells :: Board -> Array Pos
+cells board = Array.filter (exists board) do
+  row <- Array.range 0 (board.size.rows - 1)
+  column <- Array.range 0 (board.size.columns - 1)
   pure { column, row }
 
 placed :: Board -> Array Placed
-placed board = Array.mapMaybe (\pos -> { tile: _, pos } <$> tileAt board pos) (cells board.size)
+placed board = Array.mapMaybe (\pos -> { tile: _, pos } <$> tileAt board pos) (cells board)
 
 -- | 空いているマス。並びは cells と同じ。
 gaps :: Board -> Array Pos
-gaps board = Array.filter (\pos -> tileAt board pos == Nothing) (cells board.size)
+gaps board = Array.filter (\pos -> tileAt board pos == Nothing) (cells board)
 
 remove :: Array Int -> Board -> Board
 remove ids board = board { columns = map (map (_ >>= keep)) board.columns }
   where
   keep tile = if Array.elem tile.id ids then Nothing else Just tile
 
--- | 上の駒を真下に落とす。空きは上に集まる。
+-- | 上の駒を真下に落とす。途中の欠けは通り抜け、空きは上に集まる。
 settle :: Board -> Board
-settle board = board { columns = map fall board.columns }
+settle board = board { columns = Array.mapWithIndex fall board.columns }
   where
-  fall column =
-    let
-      tiles = Array.catMaybes column
-    in
-      map Just tiles <> Array.replicate (board.size.rows - Array.length tiles) Nothing
+  fall column tiles = (foldl land { rest: Array.catMaybes tiles, landed: [] } (Array.range 0 (board.size.rows - 1))).landed
+    where
+    land { rest, landed } row
+      | exists board { column, row } = { rest: Array.drop 1 rest, landed: Array.snoc landed (Array.head rest) }
+      | otherwise = { rest, landed: Array.snoc landed Nothing }
 
 -- | 駒を1個引く。補充が尽きていれば Nothing。
 draw :: Array TileWeight -> Supply -> Maybe (Tuple Tile Supply)

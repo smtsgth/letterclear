@@ -1,6 +1,8 @@
 -- | 設定ファイルの型と検査。ファイルは読まず、受け取った文字列だけを調べる。
 module Core.Config
   ( Amount(..)
+  , Background
+  , BoardShape
   , BoardSize
   , Choices
   , Config
@@ -9,10 +11,12 @@ module Core.Config
   , DictionaryInfo
   , Location
   , Modes
+  , Pos
   , Problem(..)
   , Rules
   , Score
   , Settings
+  , Shape
   , Sounds
   , Sources
   , Text
@@ -20,10 +24,12 @@ module Core.Config
   , Tiles
   , Ui
   , allowed
+  , boardShape
   , configPaths
   , describeError
   , minWordLength
   , offers
+  , parseBackgrounds
   , parseConfig
   , parseDictionaryInfo
   , parseRules
@@ -43,11 +49,14 @@ import Data.Array as Array
 import Data.Either (Either(..), either)
 import Data.Foldable (sum)
 import Data.Int as Int
-import Data.Maybe (Maybe(..), maybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Ord (abs)
+import Data.String (Pattern(..), split)
 import Data.String.CodePoints as String
 import Data.Symbol (class IsSymbol, reflectSymbol)
 import Data.Traversable (traverse)
 import Data.TraversableWithIndex (traverseWithIndex)
+import Data.Tuple (Tuple(..))
 import Foreign.Object (Object)
 import Foreign.Object as Object
 import Prim.Row (class Cons, class Lacks) as Row
@@ -99,12 +108,23 @@ instance Show Control where
 
 type BoardSize = { columns :: Int, rows :: Int }
 
+-- | 列は左から、段は下から、どちらも 0 から数える。
+type Pos = { column :: Int, row :: Int }
+
+-- | 長方形から missing のマスを除いた形。
+type BoardShape = { size :: BoardSize, missing :: Array Pos }
+
+-- | 選べる形。同じ名前で、盤面の大きさごとに描く。
+type Shape = { id :: String, name :: String, drawings :: Array BoardShape }
+
 -- | 遊ぶ人が選べるルール。1回のプレイの間は変わらない。
 type Settings =
   { control :: Control
   , timeLimitSeconds :: Maybe Int
   , refill :: Amount
   , board :: BoardSize
+  -- | Shape の id。Nothing は長方形
+  , shape :: Maybe String
   , minWordLength :: Int
   , hints :: Amount
   }
@@ -114,6 +134,7 @@ type Choices =
   , timeLimitSeconds :: Array (Maybe Int)
   , refill :: Array Amount
   , board :: Array BoardSize
+  , shape :: Array (Maybe String)
   , minWordLength :: Array Int
   , hints :: Array Amount
   }
@@ -121,7 +142,7 @@ type Choices =
 -- | 操作ごとの決まり。なぞる操作の最短は、遊ぶ人が選ぶので、ここにはない。
 type Modes =
   { swap :: { minWordLength :: Int }
-  , place :: { minWordLength :: Int, handSize :: Int, filledRatio :: Number }
+  , place :: { minWordLength :: Int, handSize :: Int, filledRatio :: Number, keepWordsWithoutRefill :: Boolean }
   }
 
 type Score = { exponent :: Int, coefficient :: Int }
@@ -129,6 +150,7 @@ type Score = { exponent :: Int, coefficient :: Int }
 type Rules =
   { defaults :: Settings
   , choices :: Choices
+  , shapes :: Array Shape
   , modes :: Modes
   , maxWordLength :: Int
   , score :: Score
@@ -155,6 +177,7 @@ type Ui =
   , tickMs :: Int
   , minTilePx :: Int
   , maxTilePx :: Int
+  , handRowMax :: Int
   , hitRadius :: Number
   , volume :: Number
   , sounds :: Sounds
@@ -197,6 +220,8 @@ type Text =
   , refillCount :: String
   , board :: String
   , boardSize :: String
+  , shape :: String
+  , shapeRectangle :: String
   , minWordLength :: String
   , minWordLengthCount :: String
   , minWordLengthFixed :: String
@@ -253,6 +278,9 @@ type Text =
   , clearRecords :: String
   , confirmClear :: String
   , cleared :: String
+  , background :: String
+  , howToHandNoRefill :: String
+  , refillNoneForPlace :: String
   , figureTraceBefore :: String
   , figureTraceAfter :: String
   , figureSwapBefore :: String
@@ -263,6 +291,16 @@ type Text =
   , figureFallAfter :: String
   , confirmDiscard :: String
   , howToEndPlace :: String
+  }
+
+-- | 画面の背景。絵柄は color の上に敷き詰める。
+type Background =
+  { id :: String
+  , name :: String
+  , color :: String
+  -- | 文字や結果をのせる板の色
+  , panel :: String
+  , image :: Maybe String
   }
 
 type DictionaryInfo =
@@ -279,6 +317,7 @@ type Config =
   , ui :: Ui
   , text :: Text
   , dictionary :: DictionaryInfo
+  , backgrounds :: Array Background
   }
 
 -- | 設定ファイルごとの値。場所にも、読み込んだ中身にも使う。
@@ -288,6 +327,7 @@ type Sources =
   , ui :: String
   , text :: String
   , dictionary :: String
+  , backgrounds :: String
   }
 
 type Location = { file :: String, field :: String }
@@ -314,6 +354,7 @@ configPaths =
   , ui: "config/ui.json"
   , text: "config/text.json"
   , dictionary: "config/dictionary.json"
+  , backgrounds: "config/backgrounds.json"
   }
 
 describeError :: ConfigError -> String
@@ -327,17 +368,18 @@ describeError (ConfigError { file, field } problem) =
 -- | すべてのファイルを調べ、誤りはファイルごとに最初の1件を集めて返す。
 parseConfig :: Sources -> Either (Array ConfigError) Config
 parseConfig sources =
-  case rules, tiles, ui, text, dictionary of
-    Right r, Right t, Right u, Right x, Right d ->
-      Right { rules: r, tiles: t, ui: u, text: x, dictionary: d }
-    _, _, _, _, _ ->
-      Left (errors rules <> errors tiles <> errors ui <> errors text <> errors dictionary)
+  case rules, tiles, ui, text, dictionary, backgrounds of
+    Right r, Right t, Right u, Right x, Right d, Right b ->
+      Right { rules: r, tiles: t, ui: u, text: x, dictionary: d, backgrounds: b }
+    _, _, _, _, _, _ ->
+      Left (errors rules <> errors tiles <> errors ui <> errors text <> errors dictionary <> errors backgrounds)
   where
   rules = parseRules sources.rules
   tiles = parseTiles sources.tiles
   ui = parseUi sources.ui
   text = parseText sources.text
   dictionary = parseDictionaryInfo sources.dictionary
+  backgrounds = parseBackgrounds sources.backgrounds
 
   errors :: forall a. Either ConfigError a -> Array ConfigError
   errors = either Array.singleton (const [])
@@ -347,6 +389,7 @@ parseRules = parseFile configPaths.rules \at json -> do
   maxWordLength <- key "maxWordLength" (atLeast 1) at json
   defaults <- key "defaults" (settings maxWordLength) at json
   choices <- key "choices" (choicesOf maxWordLength) at json
+  shapes <- key "shapes" (array shapeOf) at json
   modes <- key "modes" (modesOf maxWordLength) at json
   score <- key "score" scoreOf at json
   allowRepeatedWords <- key "allowRepeatedWords" boolean at json
@@ -360,30 +403,39 @@ parseRules = parseFile configPaths.rules \at json -> do
   offered "timeLimitSeconds" defaults.timeLimitSeconds choices.timeLimitSeconds
   offered "refill" defaults.refill choices.refill
   offered "board" defaults.board choices.board
+  offered "shape" defaults.shape choices.shape
+  check (Array.all (\id -> Array.any (\shape -> shape.id == id) shapes) (Array.catMaybes choices.shape))
+    (child (child at "choices") "shape")
+    "shapes にある id から選んでください"
+  check (Array.all (\{ drawings } -> Array.sort (map _.size drawings) == Array.sort choices.board) shapes)
+    (child at "shapes")
+    "drawings には、choices.board の大きさごとに1つずつ描いてください"
   offered "minWordLength" defaults.minWordLength choices.minWordLength
   offered "hints" defaults.hints choices.hints
   check (allowed defaults defaults.refill)
     (child (child at "defaults") "refill")
     "無制限にできるのは、timeLimitSeconds があるときだけです"
-  pure { defaults, choices, modes, maxWordLength, score, allowRepeatedWords, recordCount }
+  pure { defaults, choices, shapes, modes, maxWordLength, score, allowRepeatedWords, recordCount }
   where
   settings maxWordLength at json = do
     control <- key "control" controlOf at json
     timeLimitSeconds <- key "timeLimitSeconds" (nullable (atLeast 1)) at json
     refill <- key "refill" amount at json
     board <- key "board" boardSize at json
+    shape <- key "shape" (nullable string) at json
     shortest <- key "minWordLength" (within 1 maxWordLength) at json
     hints <- key "hints" amount at json
-    pure { control, timeLimitSeconds, refill, board, minWordLength: shortest, hints }
+    pure { control, timeLimitSeconds, refill, board, shape, minWordLength: shortest, hints }
 
   choicesOf maxWordLength at json = do
     control <- key "control" (array controlOf) at json
     timeLimitSeconds <- key "timeLimitSeconds" (array (nullable (atLeast 1))) at json
     refill <- key "refill" (array amount) at json
     board <- key "board" (array boardSize) at json
+    shape <- key "shape" (array (nullable string)) at json
     shortest <- key "minWordLength" (array (within 1 maxWordLength)) at json
     hints <- key "hints" (array amount) at json
-    pure { control, timeLimitSeconds, refill, board, minWordLength: shortest, hints }
+    pure { control, timeLimitSeconds, refill, board, shape, minWordLength: shortest, hints }
 
   controlOf at json = string at json >>= case _ of
     "trace" -> Right Trace
@@ -402,12 +454,35 @@ parseRules = parseFile configPaths.rules \at json -> do
     handSize <- key "handSize" (within 1 10) at json
     filledRatio <- key "filledRatio" number at json
     check (filledRatio >= 0.0 && filledRatio < 1.0) (child at "filledRatio") "0以上1未満にしてください"
-    pure { minWordLength: minLength, handSize, filledRatio }
+    keepWordsWithoutRefill <- key "keepWordsWithoutRefill" boolean at json
+    pure { minWordLength: minLength, handSize, filledRatio, keepWordsWithoutRefill }
 
   scoreOf at json = do
     exponent <- key "exponent" (within 0 5) at json
     coefficient <- key "coefficient" (atLeast 1) at json
     pure { exponent, coefficient }
+
+  shapeOf at json = do
+    id <- key "id" string at json
+    name <- key "name" string at json
+    drawings <- key "drawings" (array drawing) at json
+    pure { id, name, drawings }
+
+  -- 上の段から「/」で区切り、駒の入るマスを「#」、欠けたマスを「.」で書く
+  drawing at json = do
+    lines <- map String.toCodePointArray <<< split (Pattern "/") <$> string at json
+    let
+      size = { columns: maybe 0 Array.length (Array.head lines), rows: Array.length lines }
+      marked mark = do
+        Tuple row line <- Array.mapWithIndex Tuple (Array.reverse lines)
+        Tuple column letter <- Array.mapWithIndex Tuple line
+        if String.singleton letter == mark then [ { column, row } ] else []
+      cells = marked "#"
+      missing = marked "."
+    check (Array.all (\line -> Array.length line == size.columns) lines) at "どの段も同じ長さにしてください"
+    check (Array.length cells + Array.length missing == size.columns * size.rows) at "マスは「#」か「.」で書いてください"
+    check (connected cells) at "「#」は、縦か横ですべてつながるようにしてください"
+    pure { size, missing }
 
   boardSize at json = do
     columns <- key "columns" (within 1 20) at json
@@ -445,12 +520,13 @@ parseUi = parseFile configPaths.ui \at json -> do
   tickMs <- key "tickMs" (atLeast 1) at json
   minTilePx <- key "minTilePx" (atLeast 1) at json
   maxTilePx <- key "maxTilePx" (atLeast minTilePx) at json
+  handRowMax <- key "handRowMax" (within 1 20) at json
   hitRadius <- key "hitRadius" number at json
   check (hitRadius > 0.0 && hitRadius <= 0.5) (child at "hitRadius") "0より大きく0.5以下にしてください"
   volume <- key "volume" number at json
   check (volume >= 0.0 && volume <= 1.0) (child at "volume") "0以上1以下にしてください"
   sounds <- key "sounds" soundsOf at json
-  pure { moveMs, vanishMs, fallMs, shakeMs, tickMs, minTilePx, maxTilePx, hitRadius, volume, sounds }
+  pure { moveMs, vanishMs, fallMs, shakeMs, tickMs, minTilePx, maxTilePx, handRowMax, hitRadius, volume, sounds }
   where
   soundsOf at json = do
     noteMs <- key "noteMs" (atLeast 1) at json
@@ -461,6 +537,21 @@ parseUi = parseFile configPaths.ui \at json -> do
 
 parseText :: String -> Either ConfigError Text
 parseText = parseFile configPaths.text strings
+
+parseBackgrounds :: String -> Either ConfigError (Array Background)
+parseBackgrounds = parseFile configPaths.backgrounds \at json -> do
+  backgrounds <- array background at json
+  let ids = map _.id backgrounds
+  check (Array.length (Array.nub ids) == Array.length ids) at "同じ id が2回以上あります"
+  pure backgrounds
+  where
+  background at json = do
+    id <- key "id" string at json
+    name <- key "name" string at json
+    color <- key "color" string at json
+    panel <- key "panel" string at json
+    image <- key "image" (nullable string) at json
+    pure { id, name, color, panel, image }
 
 parseDictionaryInfo :: String -> Either ConfigError DictionaryInfo
 parseDictionaryInfo = parseFile configPaths.dictionary \at json -> do
@@ -475,6 +566,13 @@ parseDictionaryInfo = parseFile configPaths.dictionary \at json -> do
 allowed :: Settings -> Amount -> Boolean
 allowed settings refill = refill /= Unlimited || settings.timeLimitSeconds /= Nothing
 
+-- | 選んだ大きさと形の盤面。
+boardShape :: Rules -> Settings -> BoardShape
+boardShape rules { board, shape } = fromMaybe { size: board, missing: [] } do
+  id <- shape
+  { drawings } <- Array.find (\option -> option.id == id) rules.shapes
+  Array.find (\drawing -> drawing.size == board) drawings
+
 -- | 保存してあった設定が、今の選択肢にすべてあるか。
 offers :: Rules -> Settings -> Boolean
 offers { choices } settings =
@@ -482,6 +580,7 @@ offers { choices } settings =
     && Array.elem settings.timeLimitSeconds choices.timeLimitSeconds
     && Array.elem settings.refill choices.refill
     && Array.elem settings.board choices.board
+    && Array.elem settings.shape choices.shape
     && Array.elem settings.minWordLength choices.minWordLength
     && Array.elem settings.hints choices.hints
     && allowed settings settings.refill
@@ -492,6 +591,17 @@ minWordLength rules settings = case settings.control of
   Trace -> settings.minWordLength
   Swap -> rules.modes.swap.minWordLength
   Place -> rules.modes.place.minWordLength
+
+-- | 縦か横にたどって、すべてのマスに行けるか。
+connected :: Array Pos -> Boolean
+connected cells = not (Array.null cells) && Array.length (spread (Array.take 1 cells)) == Array.length cells
+  where
+  spread reached =
+    let
+      next = Array.filter (\cell -> Array.elem cell reached || Array.any (beside cell) reached) cells
+    in
+      if Array.length next == Array.length reached then reached else spread next
+  beside a b = abs (a.column - b.column) + abs (a.row - b.row) == 1
 
 -- 以下は、項目の場所を覚えながら読むための小さな部品
 

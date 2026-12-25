@@ -31,7 +31,8 @@ import Web.Storage.Storage as Storage
 newtype Slot :: Type -> Type
 newtype Slot a = Slot String
 
-type Prefs = { settings :: Maybe Settings, sound :: Boolean, seenHowTo :: Array Control }
+-- | background がないときは、一覧の先頭の背景。
+type Prefs = { settings :: Maybe Settings, sound :: Boolean, seenHowTo :: Array Control, background :: Maybe String }
 
 type Saved = { settings :: Settings, state :: State }
 

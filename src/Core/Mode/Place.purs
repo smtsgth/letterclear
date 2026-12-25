@@ -1,14 +1,15 @@
 -- | 置く操作。手持ちの駒を空きマスに置き、一直線に並んだ単語を消す。
 module Core.Mode.Place
-  ( hint
+  ( handCapacity
+  , hint
   , play
   , start
   ) where
 
 import Prelude
 
-import Core.Board (Board, Pos, Supply, draw, drawMany, empty, gaps, put, remove, tileAt)
-import Core.Config (Amount(..))
+import Core.Board (Board, Pos, Supply, draw, drawMany, empty, exists, gaps, put, remove, tileAt)
+import Core.Config (Amount(..), boardShape)
 import Core.Line (everywhere, longest, through)
 import Core.Random (Gen, below)
 import Core.State (Event(..), Rejection(..), Setup, State, award, fresh, isNew, judge, lengths)
@@ -26,16 +27,15 @@ import Data.Tuple (Tuple(..))
 start :: Setup -> Supply -> State
 start setup supply = state { hand = hand, supply = rest { remaining = supply.remaining } }
   where
-  size = setup.settings.board
-  place = setup.rules.modes.place
-  filled = Int.floor (Int.toNumber (size.columns * size.rows) * place.filledRatio)
+  blank = blankOf setup
+  filled = filledOf setup
 
   attempt :: Int -> Supply -> State
   attempt tries source =
     let
-      Tuple cells gen = choose filled (gaps (empty size)) source.gen
+      Tuple cells gen = choose filled (gaps blank) source.gen
       Tuple tiles left = drawMany filled setup.tiles.tiles (source { gen = gen })
-      board = foldl (\b (Tuple pos tile) -> put pos (Just tile) b) (empty size) (Array.zip cells tiles)
+      board = foldl (\b (Tuple pos tile) -> put pos (Just tile) b) blank (Array.zip cells tiles)
     in
       if tries <= 1 || not (Array.any (isWord board) (everywhere (lengths setup) board)) then fresh setup board left
       else attempt (tries - 1) left
@@ -44,7 +44,19 @@ start setup supply = state { hand = hand, supply = rest { remaining = supply.rem
   isWord board line = isNew setup (fresh setup board supply) line.word
 
   state = attempt 2000 (supply { remaining = Unlimited })
-  Tuple hand rest = drawMany place.handSize setup.tiles.tiles state.supply
+  Tuple hand rest = drawMany (handCapacity setup) setup.tiles.tiles state.supply
+
+blankOf :: Setup -> Board
+blankOf { rules, settings } = empty (boardShape rules settings)
+
+filledOf :: Setup -> Int
+filledOf setup = Int.floor (Int.toNumber (Array.length (gaps (blankOf setup))) * setup.rules.modes.place.filledRatio)
+
+-- | 最初に配る手持ちの数。補充がなければ、空きマスと同じ数をまとめて配る。
+handCapacity :: Setup -> Int
+handCapacity setup
+  | setup.settings.refill == Limited 0 = Array.length (gaps (blankOf setup)) - filledOf setup
+  | otherwise = setup.rules.modes.place.handSize
 
 -- | 重ならないように、いくつか選ぶ。
 choose :: forall a. Int -> Array a -> Gen -> Tuple (Array a) Gen
@@ -61,7 +73,7 @@ choose count items gen
 play :: Setup -> State -> Int -> Pos -> Either Rejection (Array Event)
 play setup state id pos = do
   tile <- note CannotPlace (Array.find (\t -> t.id == id) state.hand)
-  when (isJust (tileAt state.board pos) || not (inside pos)) (Left CannotPlace)
+  when (isJust (tileAt state.board pos) || not (exists state.board pos)) (Left CannotPlace)
   let
     others = Array.filter (\t -> t.id /= id) state.hand
     board = put pos (Just tile) state.board
@@ -76,10 +88,10 @@ play setup state id pos = do
         let
           ids = map _.id (Array.mapMaybe (tileAt board) line.path)
         in
-          [ Moved moved, Cleared { made, ids }, Settled (award made moved { board = remove ids board }) ]
+          if keeps then [ Moved moved, Kept { made, ids }, Settled (award made moved) ]
+          else [ Moved moved, Cleared { made, ids }, Settled (award made moved { board = remove ids board }) ]
   where
-  size = state.board.size
-  inside p = p.column >= 0 && p.column < size.columns && p.row >= 0 && p.row < size.rows
+  keeps = setup.settings.refill == Limited 0 && setup.rules.modes.place.keepWordsWithoutRefill
 
 -- | 単語ができる、手持ちの駒の番号と置き場所。やさしい語ができるものを先に選ぶ。
 hint :: Setup -> State -> Maybe (Tuple Int Pos)

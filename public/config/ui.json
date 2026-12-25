@@ -6,6 +6,7 @@
   "tickMs": 100,
   "minTilePx": 48,
   "maxTilePx": 80,
+  "handRowMax": 8,
   "hitRadius": 0.44,
   "volume": 0.15,
   "sounds": {

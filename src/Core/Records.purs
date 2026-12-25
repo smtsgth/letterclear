@@ -12,11 +12,11 @@ import Prelude
 
 import Core.Config (Rules, Settings, minWordLength)
 import Core.State (State)
-import Data.Argonaut.Core (stringify)
+import Data.Argonaut.Core (caseJsonObject, fromObject, jsonNull, stringify)
 import Data.Argonaut.Encode (encodeJson)
 import Data.Array as Array
 import Data.Foldable (foldl)
-import Data.Maybe (Maybe, fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Ord.Down (Down(..))
 import Data.String.CodePoints as String
 import Foreign.Object (Object)
@@ -28,7 +28,11 @@ type Records = Object (Array Entry)
 
 -- | 操作によって最短の長さが決まるときは、選んだ値の違いで記録を分けない。
 keyOf :: Rules -> Settings -> String
-keyOf rules settings = stringify (encodeJson (settings { minWordLength = minWordLength rules settings }))
+keyOf rules settings = stringify (caseJsonObject jsonNull (fromObject <<< dropShape) (encodeJson fixed))
+  where
+  fixed = settings { minWordLength = minWordLength rules settings }
+  -- 形を選べるようにする前の記録も、長方形の記録として続ける
+  dropShape = if settings.shape == Nothing then Object.delete "shape" else identity
 
 for :: Rules -> Settings -> Records -> Array Entry
 for rules settings records = fromMaybe [] (Object.lookup (keyOf rules settings) records)

@@ -7,7 +7,7 @@ module UI.Panel
 
 import Prelude
 
-import Core.Config (Control(..), Rules, Settings, Text, minWordLength)
+import Core.Config (Amount(..), Control(..), Rules, Settings, Text, minWordLength)
 import Data.Maybe (maybe)
 import Data.Tuple (Tuple(..))
 import Halogen as H
@@ -60,7 +60,7 @@ howTo text rules settings = [ HH.h2_ [ HH.text text.howTo ] ] <> steps <> [ para
   steps = case settings.control of
     Trace -> [ paragraph text.howToTrace, change text.figureTraceBefore text.figureTraceAfter ] <> falling
     Swap -> [ paragraph (counted text.howToSwap), change text.figureSwapBefore text.figureSwapAfter ] <> falling
-    Place -> [ paragraph (counted text.howToPlace), change text.figurePlaceBefore text.figurePlaceAfter, paragraph text.howToHand ]
+    Place -> [ paragraph (counted text.howToPlace), change text.figurePlaceBefore text.figurePlaceAfter, paragraph (if settings.refill == Limited 0 then text.howToHandNoRefill else text.howToHand) ]
 
   falling = [ paragraph text.howToFall, change text.figureFallBefore text.figureFallAfter ]
   ending = if settings.control == Place then text.howToEndPlace else text.howToEnd

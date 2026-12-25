@@ -13,7 +13,7 @@ import Data.Array as Array
 import Data.Foldable (for_)
 import Data.Int as Int
 import Data.JSDate as JSDate
-import Data.Maybe (Maybe(..), fromMaybe, isJust)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (joinWith)
 import Data.Tuple (Tuple(..))
 import Effect.Aff.Class (class MonadAff)
@@ -27,7 +27,7 @@ import Halogen.HTML.Properties as HP
 import Type.Proxy (Proxy(..))
 import UI.Panel (choice, dialog, howTo)
 import UI.Play as Play
-import UI.Text (boardText, controlText, entryText, fill, hintsText, minWordLengthText, refillText, summary, timeLimitText)
+import UI.Text (boardText, controlText, entryText, fill, hintsText, minWordLengthText, refillText, shapeText, summary, timeLimitText)
 
 data Screen
   = Title
@@ -62,6 +62,7 @@ data Action
   | Close
   | Choose Settings
   | SetSound Boolean
+  | SetBackground String
   | ClearRecords
   | FromPlay Play.Output
 
@@ -71,7 +72,7 @@ component :: forall query output m. MonadAff m => H.Component query Loaded outpu
 component = H.mkComponent
   { initialState: \loaded ->
       { loaded
-      , prefs: { settings: Nothing, sound: true, seenHowTo: [] }
+      , prefs: { settings: Nothing, sound: true, seenHowTo: [], background: Nothing }
       , settings: loaded.config.rules.defaults
       , records: Object.empty
       , saved: Nothing
@@ -84,10 +85,14 @@ component = H.mkComponent
 
 render :: forall m. MonadAff m => State -> H.ComponentHTML Action Slots m
 render { loaded, prefs, settings, records, saved, screen, overlay } =
-  HH.div_ [ base, maybeOverlay ]
+  HH.div [ HP.id "app", HP.style (maybe "" _.css background) ] [ HH.div [ HP.id "backdrop" ] [], base, maybeOverlay ]
   where
   { rules, text } = loaded.config
   { choices } = rules
+
+  background = case Array.find (\option -> Just option.id == prefs.background) loaded.backgrounds of
+    Just chosen -> Just chosen
+    Nothing -> Array.head loaded.backgrounds
 
   base = case screen of
     Title -> title
@@ -142,12 +147,25 @@ render { loaded, prefs, settings, records, saved, screen, overlay } =
           , current: prefs.sound
           , choose: SetSound
           }
+      , HH.fieldset [ HP.id "background" ]
+          ([ HH.legend_ [ HH.text text.background ] ] <> map swatch loaded.backgrounds)
       , button "clear-records" (Open AskClear) text.clearRecords
       , HH.p [ HP.attr (HH.AttrName "role") "status" ] [ HH.text (if cleared then text.cleared else "") ]
       , closing
       ]
     Just AskClear -> dialog true (question text.confirmClear ClearRecords (Open (EditPrefs false)))
     Just AskDiscard -> dialog false (question text.confirmDiscard Discard Close)
+
+  -- 名前だけでは選びにくいので、絵柄を見せる
+  swatch { id, name, css } = HH.label_
+    [ HH.input
+        [ HP.type_ HP.InputRadio
+        , HP.name "background"
+        , HP.checked ((_.id <$> background) == Just id)
+        , HE.onChange (const (SetBackground id))
+        ]
+    , HH.span [ HP.class_ (H.ClassName "swatch"), HP.style css ] [ HH.b_ [ HH.text name ] ]
+    ]
 
   closing = HH.footer_ [ button "close" Close text.close ]
 
@@ -170,11 +188,14 @@ render { loaded, prefs, settings, records, saved, screen, overlay } =
         , options: choices.refill
         , describe: refillText text
         , enabled: allowed settings
-        , note: if Array.all (allowed settings) choices.refill then "" else text.refillNeedsTime
+        , note: joinWith " " $
+            (if Array.all (allowed settings) choices.refill then [] else [ text.refillNeedsTime ])
+              <> if settings.control == Place then [ text.refillNoneForPlace ] else []
         , current: settings.refill
         , choose: Choose <<< settings { refill = _ }
         }
     , rule "board" text.board choices.board (boardText text) settings.board settings { board = _ }
+    , rule "shape" text.shape choices.shape (shapeText text rules) settings.shape settings { shape = _ }
     , case settings.control of
         Trace -> rule "min-word-length" text.minWordLength choices.minWordLength (minWordLengthText text) settings.minWordLength
           settings { minWordLength = _ }
@@ -237,6 +258,8 @@ handleAction = case _ of
     changePrefs _ { settings = Just settings }
 
   SetSound sound -> changePrefs _ { sound = sound }
+
+  SetBackground id -> changePrefs _ { background = Just id }
 
   ClearRecords -> do
     H.liftEffect (Storage.remove Storage.records)

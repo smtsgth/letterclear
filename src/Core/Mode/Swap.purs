@@ -11,7 +11,7 @@ module Core.Mode.Swap
 import Prelude
 
 import Core.Board (Board, Pos, Supply, empty, placed, put, refill, remove, settle, tileAt)
-import Core.Config (Amount(..))
+import Core.Config (Amount(..), boardShape)
 import Core.Line (Line, everywhere, longest, through)
 import Core.State (Event(..), Rejection(..), Setup, State, WordMade, award, fresh, isNew, judge, lengths)
 import Data.Array as Array
@@ -29,7 +29,7 @@ start setup supply = attempt 2000 (supply { remaining = Unlimited })
   attempt :: Int -> Supply -> State
   attempt tries source =
     let
-      filled = refill setup.tiles.tiles (empty setup.settings.board) source
+      filled = refill setup.tiles.tiles (empty (boardShape setup.rules setup.settings)) source
       state = fresh setup filled.board (filled.supply { remaining = supply.remaining })
     in
       if tries <= 1 || (not (isJust (found setup state)) && not (Array.null (swaps setup state))) then state

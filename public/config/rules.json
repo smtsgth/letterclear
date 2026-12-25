@@ -4,6 +4,7 @@
     "timeLimitSeconds": null,
     "refill": 30,
     "board": { "columns": 5, "rows": 6 },
+    "shape": null,
     "minWordLength": 2,
     "hints": 3
   },
@@ -16,12 +17,42 @@
       { "columns": 5, "rows": 5 },
       { "columns": 5, "rows": 6 }
     ],
+    "shape": [null, "convex", "concave", "bumpy"],
     "minWordLength": [2, 3],
     "hints": [0, 3, "unlimited"]
   },
+  "shapes": [
+    {
+      "id": "convex",
+      "name": "凸",
+      "drawings": [
+        ".##./.##./####/####",
+        ".###./.###./#####/#####/#####",
+        ".###./.###./#####/#####/#####/#####"
+      ]
+    },
+    {
+      "id": "concave",
+      "name": "凹",
+      "drawings": [
+        "#..#/#..#/####/####",
+        "##.##/##.##/#####/#####/#####",
+        "##.##/##.##/#####/#####/#####/#####"
+      ]
+    },
+    {
+      "id": "bumpy",
+      "name": "でこぼこ",
+      "drawings": [
+        "#.##/####/.###/##.#",
+        "#.###/####./#####/.####/###.#",
+        "#.###/#####/####./.####/#####/###.#"
+      ]
+    }
+  ],
   "modes": {
     "swap": { "minWordLength": 3 },
-    "place": { "minWordLength": 3, "handSize": 5, "filledRatio": 0.5 }
+    "place": { "minWordLength": 3, "handSize": 5, "filledRatio": 0.5, "keepWordsWithoutRefill": false }
   },
   "maxWordLength": 8,
   "score": { "exponent": 2, "coefficient": 10 },

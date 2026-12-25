@@ -5,7 +5,7 @@ module Tools.Simulate (main) where
 import Prelude
 
 import Core.Board (gaps)
-import Core.Config (Control(..), configPaths, describeError, parseConfig)
+import Core.Config (Amount(..), Control(..), configPaths, describeError, parseConfig)
 import Core.Dictionary (parse)
 import Core.Dictionary as Dictionary
 import Core.Game (Game, Move)
@@ -19,7 +19,7 @@ import Data.Array as Array
 import Data.Either (Either(..), either)
 import Data.Foldable (maximum, minimum, sum)
 import Data.Int as Int
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Set as Set
 import Data.String (joinWith)
 import Data.Tuple (Tuple(..))
@@ -43,19 +43,28 @@ main = do
   let
     count = fromMaybe 100 (args !! 1 >>= Int.fromString)
     first = fromMaybe 1 (args !! 2 >>= Int.fromString)
+    shape = args !! 3
+    size = args !! 4 >>= Int.fromString
+    refill = args !! 5 >>= Int.fromString
   rules <- read configPaths.rules
   tiles <- read configPaths.tiles
   ui <- read configPaths.ui
   text <- read configPaths.text
   info <- read configPaths.dictionary
+  backgrounds <- read configPaths.backgrounds
   config <- either (throw <<< joinWith "\n" <<< map describeError) pure
-    (parseConfig { rules, tiles, ui, text, dictionary: info })
+    (parseConfig { rules, tiles, ui, text, dictionary: info, backgrounds })
   source <- read config.dictionary.wordList
   dictionary <- either (throw <<< Dictionary.describeError) pure (parse config.tiles source)
   let
     setup =
       { rules: config.rules
-      , settings: config.rules.defaults { control = control }
+      , settings: config.rules.defaults
+          { control = control
+          , shape = if shape == Just "rectangle" then Nothing else shape
+          , board = fromMaybe config.rules.defaults.board (size >>= (config.rules.choices.board !! _))
+          , refill = maybe config.rules.defaults.refill Limited refill
+          }
       , tiles: config.tiles
       , dictionary
       , easy: Set.empty

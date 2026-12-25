@@ -30,6 +30,13 @@ spec = describe "Core.Records" do
     let records = insert rules rules.defaults (entry 40 "a") Object.empty
     best rules (rules.defaults { refill = Limited 70 }) records `shouldEqual` Nothing
 
+  it "形を選べるようにする前の長方形の記録を読める。形が違えば分ける" do
+    { rules } <- shipped
+    let
+      old = """{"timeLimitSeconds":null,"refill":30,"minWordLength":2,"hints":3,"control":"trace","board":{"rows":6,"columns":5}}"""
+    for rules rules.defaults (Object.singleton old [ entry 40 "a" ]) `shouldEqual` [ entry 40 "a" ]
+    best rules (rules.defaults { shape = Just "convex" }) (insert rules rules.defaults (entry 40 "a") Object.empty) `shouldEqual` Nothing
+
   it "最短の長さが固定の操作では、選んであった長さの違いで分けない" do
     { rules } <- shipped
     let

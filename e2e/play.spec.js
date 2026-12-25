@@ -377,3 +377,60 @@ test("保存できない環境や、壊れた保存があっても遊べる", as
   await makeCat(page);
   await expect(page.locator("#score")).toHaveText("40点");
 });
+
+test("盤面の形を選ぶと、欠けたマスは描かれず、駒も入らない", async ({ page }) => {
+  await open(page, { letters: ["ね", "こ"], words: ["ねこ"] });
+  await page.locator("#open-rules").click();
+  await choose(page, "盤面の形", "凸");
+  await page.locator("#close-rules").click();
+  await expect(page.locator("#summary")).toContainText("5×6 凸");
+  await begin(page);
+  await settled(page);
+  // 上の2段は、左右の端が欠けている
+  const corners = (list) => list.filter(({ column, row }) => (column === 0 || column === 4) && row >= 4);
+  const tiles = await readTiles(page);
+  expect(tiles).toHaveLength(26);
+  expect(corners(tiles)).toHaveLength(0);
+  await expect(page.locator(".cell")).toHaveCount(26);
+});
+
+test("補充なしの置く操作は、すべての手持ちを見せ、どの段からでも置ける", async ({ page }) => {
+  await open(page, { letters: ["ね", "こ"], words: ["ねこね"] });
+  await page.locator("#open-rules").click();
+  await choose(page, "操作", "置く");
+  await choose(page, "駒の補充", "なし");
+  await choose(page, "制限時間", "3分");
+  await page.locator("#close-rules").click();
+  await begin(page);
+  const hand = page.locator(".hand-tile");
+  await expect(hand).toHaveCount(15);
+  const overflow = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  expect(overflow).toBe(0);
+
+  const letter = await hand.nth(9).textContent();
+  await hand.nth(9).click();
+  await expect(hand.nth(9)).toHaveClass(/selected/);
+  const board = await page.locator("#board").boundingBox();
+  const tiles = await readTiles(page);
+  const gap = [0, 1, 2, 3, 4].flatMap((column) => [0, 1, 2, 3, 4, 5].map((row) => ({ column, row })))
+    .find(({ column, row }) => !tiles.some((tile) => tile.column === column && tile.row === row));
+  await page.mouse.click(board.x + (board.width / 5) * (gap.column + 0.5), board.y + (board.height / 6) * (5.5 - gap.row));
+  await expect(hand).toHaveCount(14);
+  if ((await page.locator("#score").textContent()) === "0点") {
+    const placed = (await readTiles(page)).find((tile) => tile.column === gap.column && tile.row === gap.row);
+    expect(placed.letter).toBe(letter);
+  }
+});
+
+test("背景を選ぶと変わり、開き直しても残る", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("#open-prefs").click();
+  await expect(page.locator("#background input")).toHaveCount(11);
+  const picture = () => page.locator("#backdrop").evaluate((element) => getComputedStyle(element).backgroundImage);
+  expect(await picture()).toBe("none");
+  await choose(page, "背景", "青海波");
+  expect(await picture()).toContain("data:image/svg+xml");
+  await expect(page.locator("#backdrop")).toHaveCSS("background-color", "rgb(23, 64, 107)");
+  await page.reload();
+  await expect(page.locator("#backdrop")).toHaveCSS("background-color", "rgb(23, 64, 107)");
+});

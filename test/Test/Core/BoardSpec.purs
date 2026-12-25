@@ -30,14 +30,22 @@ spec = describe "Core.Board" do
     drawn result.board `shouldEqual` [ "...", "あい.", "ああい" ]
     result.supply.remaining `shouldEqual` Limited 0
 
+  it "駒は欠けを通り抜けて落ち、欠けには何も入らない" do
+    let
+      board = boardOf [ "×あ×", "い×う", "え..", "×..", "お.×" ]
+      supply = { remaining: Unlimited, nextId: 100, gen: fromSeed 1 }
+      result = refill [ { letter: "ん", weight: 1 } ] (settle board) supply
+    drawn (settle board) `shouldEqual` [ "×.×", "い×.", "え..", "×.う", "おあ×" ]
+    drawn result.board `shouldEqual` [ "×ん×", "い×ん", "えんん", "×んう", "おあ×" ]
+
   it "weight が 0 の文字は出ない" do
-    let result = refill weights (empty { columns: 5, rows: 6 }) { remaining: Unlimited, nextId: 0, gen: fromSeed 7 }
+    let result = refill weights (empty { size: { columns: 5, rows: 6 }, missing: [] }) { remaining: Unlimited, nextId: 0, gen: fromSeed 7 }
     Array.any (\p -> p.tile.letter == "う") (placed result.board) `shouldEqual` false
 
   it "残った駒の順序は変わらず、補充は上限と空きの少ないほうに合う" $ liftEffect $ quickCheck \seed limit0 holes ->
     let
       limit = limit0 `mod` 40
-      full = (refill weights (empty { columns: 5, rows: 6 }) { remaining: Unlimited, nextId: 0, gen: fromSeed seed }).board
+      full = (refill weights (empty { size: { columns: 5, rows: 6 }, missing: [] }) { remaining: Unlimited, nextId: 0, gen: fromSeed seed }).board
       gone = Array.nub (map (_ `mod` 30) (holes :: Array Int))
       left = settle (remove gone full)
       result = refill weights left { remaining: Limited limit, nextId: 30, gen: fromSeed seed }

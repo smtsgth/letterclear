@@ -9,7 +9,7 @@ module Core.Mode.Trace
 import Prelude
 
 import Core.Board (Supply, empty, refill, remove, settle)
-import Core.Config (Amount(..))
+import Core.Config (Amount(..), boardShape)
 import Core.Path (Path, validate)
 import Core.Search (makeable, paths)
 import Core.State (Event(..), Rejection(..), Setup, State, award, fresh, isNew, judge, lengths)
@@ -26,7 +26,7 @@ import Data.String (joinWith)
 start :: Setup -> Supply -> State
 start setup supply = fresh setup filled.board (filled.supply { remaining = supply.remaining })
   where
-  filled = refill setup.tiles.tiles (empty setup.settings.board) (supply { remaining = Unlimited })
+  filled = refill setup.tiles.tiles (empty (boardShape setup.rules setup.settings)) (supply { remaining = Unlimited })
 
 play :: Setup -> State -> Path -> Either Rejection (Array Event)
 play setup state path = do

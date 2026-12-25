@@ -11,6 +11,7 @@ module UI.Text
   , minWordLengthText
   , refillText
   , rejectionText
+  , shapeText
   , summary
   , timeLimitText
   ) where
@@ -23,7 +24,7 @@ import Core.Records (Entry)
 import Core.State (Rejection(..), Setup)
 import Data.Array as Array
 import Data.Foldable (foldl)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, split)
 import Data.String.CodeUnits (singleton, toCharArray)
 import Data.Tuple (Tuple(..))
@@ -47,6 +48,9 @@ refillText text = case _ of
 boardText :: Text -> BoardSize -> String
 boardText text { columns, rows } =
   fill text.boardSize [ Tuple "columns" (show columns), Tuple "rows" (show rows) ]
+
+shapeText :: Text -> Rules -> Maybe String -> String
+shapeText text rules shape = maybe text.shapeRectangle _.name (shape >>= \id -> Array.find (\option -> option.id == id) rules.shapes)
 
 minWordLengthText :: Text -> Int -> String
 minWordLengthText text count = fill text.minWordLengthCount [ Tuple "count" (show count) ]
@@ -94,7 +98,7 @@ figure source = foldl cell [] <<< toCharArray <$> split (Pattern "/") source
 summary :: Text -> Rules -> Settings -> String
 summary text rules settings = joinWith " / "
   [ controlText text settings.control
-  , text.board <> " " <> boardText text settings.board
+  , text.board <> " " <> boardText text settings.board <> " " <> shapeText text rules settings.shape
   , text.refill <> " " <> refillText text settings.refill
   , text.timeLimit <> " " <> timeLimitText text settings.timeLimitSeconds
   , text.hints <> " " <> hintsText text settings.hints

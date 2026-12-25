@@ -64,6 +64,7 @@ final events game = game { state = foldl next game.state events }
   next state = case _ of
     Moved after -> after
     Cleared _ -> state
+    Kept _ -> state
     Settled after -> after
 
 -- | 残っている手の数。0 なら終わり。

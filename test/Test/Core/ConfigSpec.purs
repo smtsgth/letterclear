@@ -7,8 +7,10 @@ import Core.Dictionary (parse)
 import Core.Dictionary (contains) as Dictionary
 import Data.Array as Array
 import Data.Either (Either(..))
-import Data.Maybe (Maybe(..))
-import Data.String (Pattern(..), Replacement(..), contains, replace, split)
+import Data.Int as Int
+import Data.Maybe (Maybe(..), maybe)
+import Data.Number (pow)
+import Data.String (Pattern(..), Replacement(..), contains, drop, replace, split, take)
 import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
 import Node.Encoding (Encoding(..))
@@ -69,6 +71,21 @@ spec = describe "Core.Config" do
   it "制限時間なしで補充を無制限にする設定を拒む" $
     rejects parseRules _.rules "\"refill\": 30," "\"refill\": \"unlimited\"," "defaults.refill" isOutOfRange
 
+  it "段の長さが違う形、つながらない形、足りない大きさの形を拒む" do
+    let convex = ".##./.##./####/####"
+    rejects parseRules _.rules convex ".##./.##/####/####" "shapes.1番目.drawings.1番目" isOutOfRange
+    rejects parseRules _.rules convex ".##./..../####/####" "shapes.1番目.drawings.1番目" isOutOfRange
+    rejects parseRules _.rules convex ".#./###/###" "shapes" isOutOfRange
+    rejects parseRules _.rules "null, \"convex\"" "null, \"round\"" "choices.shape" isOutOfRange
+
+  it "どの背景の色でも、文字が読める明暗の差がある" do
+    { backgrounds } <- shipped
+    let
+      ink = "#fff3dc"
+      faint = Array.filter (\{ color, panel } -> contrast ink color < 4.5 || contrast ink panel < 4.5) backgrounds
+    Array.length backgrounds `shouldSatisfy` (_ >= 10)
+    map _.id faint `shouldEqual` []
+
   it "知らない操作の名前を拒む" $
     rejects parseRules _.rules "\"control\": \"trace\"" "\"control\": \"shake\"" "defaults.control" isOutOfRange
 
@@ -81,6 +98,12 @@ spec = describe "Core.Config" do
       Left errors -> Array.length errors `shouldEqual` 2
       Right _ -> fail "誤りを見つけられなかった"
   where
+  contrast a b = (max (luminance a) (luminance b) + 0.05) / (min (luminance a) (luminance b) + 0.05)
+  luminance color = 0.2126 * channel 1 color + 0.7152 * channel 3 color + 0.0722 * channel 5 color
+  channel start color = maybe 0.0 (linear <<< (_ / 255.0) <<< Int.toNumber)
+    (Int.fromStringAs Int.hexadecimal (take 2 (drop start color)))
+  linear value = if value <= 0.04045 then value / 12.92 else pow ((value + 0.055) / 1.055) 2.4
+
   isWrongType = case _ of
     WrongType _ -> true
     _ -> false

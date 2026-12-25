@@ -1,7 +1,9 @@
 :root {
+  /* 背景の色と絵柄は config/backgrounds.json で上書きする */
   color-scheme: dark;
   --background: #7d1a22;
   --panel: #591017;
+  --picture: none;
   --ink: #fff3dc;
   --wood: #c98d3d;
   --wood-line: #8a5a1d;
@@ -17,6 +19,7 @@
   --text-font: "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif;
 }
 * { box-sizing: border-box; }
+#backdrop { position: fixed; inset: 0; z-index: -1; background: var(--picture) var(--background); }
 body {
   margin: 0;
   background: var(--background);
@@ -29,6 +32,7 @@ body {
     min((100vw - var(--page-margin) * 2) / var(--columns), (100dvh - var(--chrome-height)) / var(--stack)),
     var(--max-tile)
   );
+  --hand-tile: min(var(--tile-size), (100vw - var(--page-margin) * 2) / var(--hand));
   min-height: 100dvh;
   padding: var(--page-margin);
   display: flex;
@@ -36,6 +40,7 @@ body {
   align-items: center;
   gap: 12px;
 }
+.play.place { --chrome-height: 248px; }
 .play > header {
   width: 100%;
   max-width: 440px;
@@ -63,11 +68,6 @@ dl, dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 #board {
   width: calc(var(--tile-size) * var(--columns));
   height: calc(var(--tile-size) * var(--rows));
-  background:
-    repeating-linear-gradient(90deg, transparent 0 calc(var(--tile-size) - 1px), var(--wood-line) 0 var(--tile-size)),
-    repeating-linear-gradient(transparent 0 calc(var(--tile-size) - 1px), var(--wood-line) 0 var(--tile-size)),
-    var(--wood);
-  border-radius: 4px;
   cursor: pointer;
   touch-action: none;
   user-select: none;
@@ -85,6 +85,17 @@ dl, dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   transition: transform var(--fall) ease-in;
   animation: enter var(--fall) ease-in;
   pointer-events: none;
+}
+.cell {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: var(--tile-size);
+  height: var(--tile-size);
+  transform: translate(calc(var(--column) * 100%), calc(var(--row) * -100%));
+  background: var(--wood);
+  border: solid var(--wood-line);
+  border-width: 0 1px 1px 0;
 }
 .tile > span, .hand-tile > span {
   width: 100%;
@@ -113,7 +124,7 @@ button {
 button.spent { opacity: 0.5; cursor: default; }
 button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 #failure { max-width: 640px; margin: 0 auto; padding: 32px var(--page-margin); overflow-wrap: anywhere; }
-#board.place .tile { animation: none; }
+#app .place .tile { animation: none; }
 #best { margin: 0; min-height: 21px; font-size: 14px; }
 #time { font-size: 20px; font-weight: 700; line-height: 1.2; }
 #board { position: relative; }
@@ -133,9 +144,11 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 }
 #left { margin: 0; min-height: 24px; }
 #hand {
-  width: calc(var(--tile-size) * var(--hand));
-  height: var(--tile-size);
+  width: calc(var(--hand-tile) * var(--hand));
+  height: calc(var(--hand-tile) * var(--hand-rows));
   display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
   background: var(--panel);
   border-radius: 6px;
   cursor: pointer;
@@ -143,7 +156,8 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
   user-select: none;
   -webkit-user-select: none;
 }
-.hand-tile { width: var(--tile-size); height: var(--tile-size); padding: 4px; }
+.hand-tile { width: var(--hand-tile); height: var(--hand-tile); padding: 4px; }
+.hand-tile > span { font-size: calc(var(--hand-tile) * 0.48); }
 main {
   max-width: 440px;
   min-height: 100dvh;
@@ -168,7 +182,7 @@ footer { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
   background: rgb(0 0 0 / 0.55);
 }
 /* 盤面を見て考えられないようにする */
-.cover.opaque { background: var(--background); }
+.cover.opaque { background: var(--picture) var(--background); }
 .menu { display: grid; gap: 8px; }
 .small { font-size: 14px; }
 #new-best { font-weight: 700; }
@@ -221,6 +235,17 @@ fieldset span {
   border-radius: 6px;
 }
 fieldset input:checked + span { background: var(--ink); color: var(--panel); border-color: var(--ink); font-weight: 700; }
+fieldset .swatch {
+  width: 88px;
+  min-height: 64px;
+  padding: 0;
+  align-items: end;
+  background: var(--picture) var(--background);
+  overflow: hidden;
+}
+.swatch b { width: 100%; padding: 2px 0; background: var(--panel); color: var(--ink); font: 13px/1.4 var(--text-font); text-align: center; }
+fieldset input:checked + .swatch { background: var(--picture) var(--background); border: 4px solid #fff; }
+#background { justify-content: center; }
 fieldset input:disabled { cursor: not-allowed; }
 fieldset input:disabled + span { border-style: dashed; opacity: 0.55; }
 fieldset input:focus-visible + span { outline: 3px solid #fff; outline-offset: 2px; }

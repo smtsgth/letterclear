@@ -21,6 +21,7 @@ package:
     - http-methods
     - integers
     - js-date
+    - js-uri
     - maybe
     - node-buffer
     - node-fs
