@@ -8,6 +8,7 @@ module Core.Config
   , Control(..)
   , DictionaryInfo
   , Location
+  , Modes
   , Problem(..)
   , Rules
   , Score
@@ -19,6 +20,7 @@ module Core.Config
   , Ui
   , configPaths
   , describeError
+  , minWordLength
   , parseConfig
   , parseDictionaryInfo
   , parseRules
@@ -38,10 +40,15 @@ import Data.Foldable (sum)
 import Data.Int as Int
 import Data.Maybe (Maybe(..), maybe)
 import Data.String.CodePoints as String
+import Data.Symbol (class IsSymbol, reflectSymbol)
 import Data.Traversable (traverse)
 import Data.TraversableWithIndex (traverseWithIndex)
 import Foreign.Object (Object)
 import Foreign.Object as Object
+import Prim.Row (class Cons, class Lacks) as Row
+import Prim.RowList (class RowToList, Cons, Nil, RowList)
+import Record as Record
+import Type.Proxy (Proxy(..))
 
 data Amount = Limited Int | Unlimited
 
@@ -52,12 +59,15 @@ instance Show Amount where
   show Unlimited = "Unlimited"
 
 -- | 遊び方の操作。増やすと、対応が要る場所をコンパイラーが教える。
-data Control = Trace
+data Control = Trace | Swap | Place
 
 derive instance Eq Control
 
 instance Show Control where
-  show Trace = "Trace"
+  show = case _ of
+    Trace -> "Trace"
+    Swap -> "Swap"
+    Place -> "Place"
 
 type BoardSize = { columns :: Int, rows :: Int }
 
@@ -80,11 +90,18 @@ type Choices =
   , hints :: Array Amount
   }
 
+-- | 操作ごとの決まり。なぞる操作の最短は、遊ぶ人が選ぶので、ここにはない。
+type Modes =
+  { swap :: { minWordLength :: Int }
+  , place :: { minWordLength :: Int, handSize :: Int, filledRatio :: Number }
+  }
+
 type Score = { exponent :: Int, coefficient :: Int }
 
 type Rules =
   { defaults :: Settings
   , choices :: Choices
+  , modes :: Modes
   , maxWordLength :: Int
   , score :: Score
   , allowRepeatedWords :: Boolean
@@ -99,7 +116,8 @@ type Tiles =
   }
 
 type Ui =
-  { vanishMs :: Int
+  { moveMs :: Int
+  , vanishMs :: Int
   , fallMs :: Int
   , shakeMs :: Int
   , minTilePx :: Int
@@ -114,13 +132,48 @@ type Text =
   , refillLeft :: String
   , refillUnlimited :: String
   , restart :: String
-  , guide :: String
+  , quit :: String
+  , hintTrace :: String
+  , hintSwap :: String
+  , hintPlace :: String
   , made :: String
   , notInDictionary :: String
   , alreadyUsed :: String
   , tooShort :: String
   , tooLong :: String
   , invalidPath :: String
+  , noWord :: String
+  , notNeighbours :: String
+  , occupied :: String
+  , wordsLeft :: String
+  , swapsLeft :: String
+  , start :: String
+  , openRules :: String
+  , closeRules :: String
+  , resetRules :: String
+  , rulesHeading :: String
+  , control :: String
+  , controlTrace :: String
+  , controlSwap :: String
+  , controlPlace :: String
+  , refill :: String
+  , refillNone :: String
+  , refillCount :: String
+  , board :: String
+  , boardSize :: String
+  , minWordLength :: String
+  , minWordLengthCount :: String
+  , minWordLengthFixed :: String
+  , confirmRestart :: String
+  , confirmQuit :: String
+  , yes :: String
+  , no :: String
+  , overHeading :: String
+  , quitHeading :: String
+  , resultWords :: String
+  , resultNoWords :: String
+  , again :: String
+  , toTitle :: String
   }
 
 type DictionaryInfo =
@@ -204,6 +257,7 @@ parseRules = parseFile configPaths.rules \at json -> do
   maxWordLength <- key "maxWordLength" (atLeast 1) at json
   defaults <- key "defaults" (settings maxWordLength) at json
   choices <- key "choices" (choicesOf maxWordLength) at json
+  modes <- key "modes" (modesOf maxWordLength) at json
   score <- key "score" scoreOf at json
   allowRepeatedWords <- key "allowRepeatedWords" boolean at json
   let
@@ -220,29 +274,44 @@ parseRules = parseFile configPaths.rules \at json -> do
   check (defaults.refill /= Unlimited || defaults.timeLimitSeconds /= Nothing)
     (child (child at "defaults") "refill")
     "無制限にできるのは、timeLimitSeconds があるときだけです"
-  pure { defaults, choices, maxWordLength, score, allowRepeatedWords }
+  pure { defaults, choices, modes, maxWordLength, score, allowRepeatedWords }
   where
   settings maxWordLength at json = do
     control <- key "control" controlOf at json
     timeLimitSeconds <- key "timeLimitSeconds" (nullable (atLeast 1)) at json
     refill <- key "refill" amount at json
     board <- key "board" boardSize at json
-    minWordLength <- key "minWordLength" (within 1 maxWordLength) at json
+    shortest <- key "minWordLength" (within 1 maxWordLength) at json
     hints <- key "hints" amount at json
-    pure { control, timeLimitSeconds, refill, board, minWordLength, hints }
+    pure { control, timeLimitSeconds, refill, board, minWordLength: shortest, hints }
 
   choicesOf maxWordLength at json = do
     control <- key "control" (array controlOf) at json
     timeLimitSeconds <- key "timeLimitSeconds" (array (nullable (atLeast 1))) at json
     refill <- key "refill" (array amount) at json
     board <- key "board" (array boardSize) at json
-    minWordLength <- key "minWordLength" (array (within 1 maxWordLength)) at json
+    shortest <- key "minWordLength" (array (within 1 maxWordLength)) at json
     hints <- key "hints" (array amount) at json
-    pure { control, timeLimitSeconds, refill, board, minWordLength, hints }
+    pure { control, timeLimitSeconds, refill, board, minWordLength: shortest, hints }
 
   controlOf at json = string at json >>= case _ of
     "trace" -> Right Trace
-    _ -> Left (ConfigError at (OutOfRange "\"trace\" にしてください"))
+    "swap" -> Right Swap
+    "place" -> Right Place
+    _ -> Left (ConfigError at (OutOfRange "\"trace\"、\"swap\"、\"place\" のどれかにしてください"))
+
+  modesOf maxWordLength at json = do
+    let minimumLength = key "minWordLength" (within 1 maxWordLength)
+    swap <- key "swap" (\a j -> { minWordLength: _ } <$> minimumLength a j) at json
+    place <- key "place" (placeOf minimumLength) at json
+    pure { swap, place }
+
+  placeOf minimumLength at json = do
+    minLength <- minimumLength at json
+    handSize <- key "handSize" (within 1 10) at json
+    filledRatio <- key "filledRatio" number at json
+    check (filledRatio >= 0.0 && filledRatio < 1.0) (child at "filledRatio") "0以上1未満にしてください"
+    pure { minWordLength: minLength, handSize, filledRatio }
 
   scoreOf at json = do
     exponent <- key "exponent" (within 0 5) at json
@@ -278,6 +347,7 @@ parseTiles = parseFile configPaths.tiles \at json -> do
 
 parseUi :: String -> Either ConfigError Ui
 parseUi = parseFile configPaths.ui \at json -> do
+  moveMs <- key "moveMs" (atLeast 0) at json
   vanishMs <- key "vanishMs" (atLeast 0) at json
   fallMs <- key "fallMs" (atLeast 0) at json
   shakeMs <- key "shakeMs" (atLeast 0) at json
@@ -285,39 +355,10 @@ parseUi = parseFile configPaths.ui \at json -> do
   maxTilePx <- key "maxTilePx" (atLeast minTilePx) at json
   hitRadius <- key "hitRadius" number at json
   check (hitRadius > 0.0 && hitRadius <= 0.5) (child at "hitRadius") "0より大きく0.5以下にしてください"
-  pure { vanishMs, fallMs, shakeMs, minTilePx, maxTilePx, hitRadius }
+  pure { moveMs, vanishMs, fallMs, shakeMs, minTilePx, maxTilePx, hitRadius }
 
 parseText :: String -> Either ConfigError Text
-parseText = parseFile configPaths.text \at json -> do
-  let text name = key name string at json
-  title <- text "title"
-  score <- text "score"
-  wordCount <- text "wordCount"
-  refillLeft <- text "refillLeft"
-  refillUnlimited <- text "refillUnlimited"
-  restart <- text "restart"
-  guide <- text "guide"
-  made <- text "made"
-  notInDictionary <- text "notInDictionary"
-  alreadyUsed <- text "alreadyUsed"
-  tooShort <- text "tooShort"
-  tooLong <- text "tooLong"
-  invalidPath <- text "invalidPath"
-  pure
-    { title
-    , score
-    , wordCount
-    , refillLeft
-    , refillUnlimited
-    , restart
-    , guide
-    , made
-    , notInDictionary
-    , alreadyUsed
-    , tooShort
-    , tooLong
-    , invalidPath
-    }
+parseText = parseFile configPaths.text strings
 
 parseDictionaryInfo :: String -> Either ConfigError DictionaryInfo
 parseDictionaryInfo = parseFile configPaths.dictionary \at json -> do
@@ -326,6 +367,13 @@ parseDictionaryInfo = parseFile configPaths.dictionary \at json -> do
   version <- key "version" string at json
   notice <- key "notice" string at json
   pure { wordList, name, version, notice }
+
+-- | その設定で単語とみなす、最短の長さ。
+minWordLength :: Rules -> Settings -> Int
+minWordLength rules settings = case settings.control of
+  Trace -> settings.minWordLength
+  Swap -> rules.modes.swap.minWordLength
+  Place -> rules.modes.place.minWordLength
 
 -- 以下は、項目の場所を覚えながら読むための小さな部品
 
@@ -404,3 +452,27 @@ oneLetter at json = do
   value <- string at json
   check (String.length value == 1) at "1文字にしてください"
   pure value
+
+-- | 文字列だけの項目を、型に書いた名前どおりに読む。
+strings :: forall list row. RowToList row list => Strings list row => Decoder (Record row)
+strings = stringsOf (Proxy :: Proxy list)
+
+class Strings (list :: RowList Type) (row :: Row Type) | list -> row where
+  stringsOf :: Proxy list -> Decoder (Record row)
+
+instance Strings Nil () where
+  stringsOf _ _ _ = Right {}
+
+instance
+  ( IsSymbol name
+  , Strings rest others
+  , Row.Cons name String others row
+  , Row.Lacks name others
+  ) =>
+  Strings (Cons name String rest) row where
+  stringsOf _ at json = do
+    value <- key (reflectSymbol name) string at json
+    others <- stringsOf (Proxy :: Proxy rest) at json
+    pure (Record.insert name value others)
+    where
+    name = Proxy :: Proxy name

@@ -2,15 +2,15 @@ module Test.Core.BoardSpec (spec) where
 
 import Prelude
 
-import Core.Board (Board, empty, refill, remove)
+import Core.Board (Board, empty, placed, refill, remove, settle)
 import Core.Config (Amount(..))
 import Core.Random (below, fromSeed)
 import Data.Array as Array
-import Data.Foldable (and, sum)
+import Data.Foldable (and)
 import Data.Maybe (Maybe(..))
 import Data.Tuple (Tuple(..), fst)
 import Effect.Class (liftEffect)
-import Test.Fixture (boardOf)
+import Test.Fixture (boardOf, drawn)
 import Test.QuickCheck (quickCheck, (<?>))
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
@@ -19,27 +19,27 @@ spec :: Spec Unit
 spec = describe "Core.Board" do
   it "抜けた駒の上が真下に落ちる" do
     let board = remove [ 4, 5 ] (boardOf [ "さくら", "いねこ", "ぬやま" ])
-    letters board `shouldEqual` [ [ "ぬ", "い", "さ" ], [ "や", "く" ], [ "ま", "ら" ] ]
+    drawn board `shouldEqual` [ "さくら", "い..", "ぬやま" ]
+    drawn (settle board) `shouldEqual` [ "さ..", "いくら", "ぬやま" ]
 
   it "足りない補充は、下の段から、同じ段では左の列から埋める" do
     let
       board = boardOf [ "...", "あ..", "ああ." ]
       supply = { remaining: Limited 2, nextId: 100, gen: fromSeed 1 }
       result = refill [ { letter: "い", weight: 1 } ] board supply
-    letters result.board `shouldEqual` [ [ "あ", "あ" ], [ "あ", "い" ], [ "い" ] ]
+    drawn result.board `shouldEqual` [ "...", "あい.", "ああい" ]
     result.supply.remaining `shouldEqual` Limited 0
-    result.added `shouldEqual` [ 100, 101 ]
 
   it "weight が 0 の文字は出ない" do
     let result = refill weights (empty { columns: 5, rows: 6 }) { remaining: Unlimited, nextId: 0, gen: fromSeed 7 }
-    Array.elem "う" (join (letters result.board)) `shouldEqual` false
+    Array.any (\p -> p.tile.letter == "う") (placed result.board) `shouldEqual` false
 
   it "残った駒の順序は変わらず、補充は上限と空きの少ないほうに合う" $ liftEffect $ quickCheck \seed limit0 holes ->
     let
       limit = limit0 `mod` 40
       full = (refill weights (empty { columns: 5, rows: 6 }) { remaining: Unlimited, nextId: 0, gen: fromSeed seed }).board
       gone = Array.nub (map (_ `mod` 30) (holes :: Array Int))
-      left = remove gone full
+      left = settle (remove gone full)
       result = refill weights left { remaining: Limited limit, nextId: 30, gen: fromSeed seed }
       expected = min limit (Array.length gone)
       kept = and (Array.zipWith (\before after -> Array.take (Array.length before) after == before) (ids left) (ids result.board))
@@ -63,11 +63,8 @@ spec = describe "Core.Board" do
   where
   weights = [ { letter: "あ", weight: 2 }, { letter: "い", weight: 1 }, { letter: "う", weight: 0 } ]
 
-letters :: Board -> Array (Array String)
-letters board = map (map _.letter) board.columns
-
 ids :: Board -> Array (Array Int)
-ids board = map (map _.id) board.columns
+ids board = map (map _.id <<< Array.catMaybes) board.columns
 
 count :: Board -> Int
-count board = sum (map Array.length board.columns)
+count = Array.length <<< placed

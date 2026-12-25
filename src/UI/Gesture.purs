@@ -3,18 +3,23 @@ module UI.Gesture
   ( Gesture
   , Outcome
   , cancel
+  , Swapping
   , idle
   , move
   , press
   , release
+  , swapMove
+  , swapRelease
   ) where
 
 import Prelude
 
 import Core.Board (Pos)
+import Core.Mode.Swap (neighbours)
 import Core.Path (Path, adjacent)
 import Data.Array as Array
 import Data.Maybe (Maybe(..))
+import Data.Tuple (Tuple(..))
 
 -- | pressed は、押したまま、まだ別の駒へ動いていない間の駒。
 type Gesture = { selection :: Path, pressed :: Maybe Pos, tracing :: Boolean }
@@ -71,3 +76,22 @@ tap pos selection
 -- | 1文字だけなら、判定せずに選択をやめる。
 submit :: Path -> Outcome
 submit path = { gesture: idle, submit: if Array.length path > 1 then Just path else Nothing }
+
+-- 自動判定の操作。選択は、先にタップした1つの駒だけになる。
+
+type Swapping = { gesture :: Gesture, swap :: Maybe (Tuple Pos Pos) }
+
+-- | 押したまま上下左右の隣へ動かしたら、離すのを待たずに入れ替える。
+swapMove :: Pos -> Gesture -> Swapping
+swapMove pos gesture = case gesture.pressed of
+  Just first | neighbours first pos -> { gesture: idle, swap: Just (Tuple first pos) }
+  _ -> { gesture, swap: Nothing }
+
+-- | 隣り合う2つの駒を順にタップしたら入れ替える。隣でなければ選び直す。
+swapRelease :: Gesture -> Swapping
+swapRelease gesture = case gesture.pressed, gesture.selection of
+  Nothing, _ -> { gesture, swap: Nothing }
+  Just pos, [ first ]
+    | first == pos -> { gesture: idle, swap: Nothing }
+    | neighbours first pos -> { gesture: idle, swap: Just (Tuple first pos) }
+  Just pos, _ -> { gesture: idle { selection = [ pos ] }, swap: Nothing }

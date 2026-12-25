@@ -9,6 +9,8 @@
     "build": "spago build && vite build",
     "test": "spago test",
     "e2e": "playwright test",
+    "dict": "spago run -m Tools.Dict --",
+    "simulate": "spago run -m Tools.Simulate --",
     "format": "purs-tidy format-in-place \"src/**/*.purs\" \"test/**/*.purs\"",
     "format:check": "purs-tidy check \"src/**/*.purs\" \"test/**/*.purs\""
   },

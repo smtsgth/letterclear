@@ -6,18 +6,29 @@ package:
     - affjax-web
     - argonaut-core
     - arrays
+    - bifunctors
+    - console
+    - datetime
     - effect
     - either
+    - enums
+    - exceptions
     - foldable-traversable
     - foreign-object
     - halogen
     - http-methods
     - integers
     - maybe
+    - node-buffer
+    - node-fs
+    - node-process
     - numbers
+    - ordered-collections
     - prelude
     - random
+    - record
     - strings
+    - transformers
     - tuples
     - web-dom
     - web-events
@@ -28,8 +39,6 @@ package:
   test:
     main: Test.Main
     dependencies:
-      - node-buffer
-      - node-fs
       - quickcheck
       - spec
       - spec-node

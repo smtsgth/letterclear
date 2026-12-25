@@ -1,4 +1,5 @@
 {
+  "moveMs": 200,
   "vanishMs": 260,
   "fallMs": 300,
   "shakeMs": 300,

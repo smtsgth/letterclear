@@ -2,83 +2,201 @@ module Test.Core.GameSpec (spec) where
 
 import Prelude
 
-import Core.Board (placed)
-import Core.Config (Amount(..))
-import Core.Game (Event(..), Game, Rejection(..), Setup, play, points, start)
+import Core.Board (Pos, gaps, placed)
+import Core.Config (Amount(..), Control)
+import Core.Config as Config
+import Core.Game (Game, Move(..), final, movesLeft, play, start)
+import Core.Line (everywhere)
+import Core.Mode.Swap (swaps)
 import Core.Path (PathProblem(..))
+import Core.State (Event(..), Rejection(..), Setup, isNew, lengths, points)
+import Data.Array ((!!))
 import Data.Array as Array
 import Data.Either (Either(..))
 import Data.Foldable (foldl)
+import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Tuple (Tuple(..))
 import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
-import Test.Fixture (boardOf, failLeft, setupWith, shipped)
-import Test.QuickCheck (quickCheck, (<?>))
+import Test.Fixture (boardOf, drawn, failLeft, setupWith, shipped)
+import Test.QuickCheck (quickCheck', (<?>))
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 
 spec :: Spec Unit
-spec = describe "Core.Game" do
-  it "得点は、文字数の2乗×10" do
-    config <- shipped
-    map (points config.rules.score) [ 2, 3, 4, 5 ] `shouldEqual` [ 40, 90, 160, 250 ]
+spec = do
+  describe "Core.Game のなぞる操作" do
+    it "得点は、文字数の2乗×10" do
+      config <- shipped
+      map (points config.rules.score) [ 2, 3, 4, 5 ] `shouldEqual` [ 40, 90, 160, 250 ]
 
-  it "最初の盤面は埋まっていて、補充は減っていない" do
-    game <- flip start 1 <$> setup
-    Array.length (placed game.state.board) `shouldEqual` 30
-    game.state.supply.remaining `shouldEqual` Limited 30
+    it "最初の盤面は埋まっていて、補充は減っていない" do
+      game <- flip start 1 <$> setup Config.Trace
+      Array.length (placed game.state.board) `shouldEqual` 30
+      game.state.supply.remaining `shouldEqual` Limited 30
 
-  it "単語を消すと、落ちて補充され、得点が入る" do
-    game <- example
-    result <- failLeft (play neko game)
-    result.events `shouldEqual` [ Made { word: "ねこ", points: 40 }, Removed [ 4, 5 ], Added [ 100, 101 ] ]
-    result.game.state.score `shouldEqual` 40
-    Array.length (placed result.game.state.board) `shouldEqual` 9
-    result.game.state.supply.remaining `shouldEqual` Limited 28
-    -- 仕様書の例のとおり、落ちた「く」と「さ」がつながる
-    next <- failLeft (play [ at 0 2, at 1 1, at 2 1 ] result.game)
-    next.game.state.score `shouldEqual` 130
+    it "単語を消すと、落ちて補充され、得点が入る" do
+      game <- example Config.Trace [ "さくら", "いねこ", "ぬやま" ]
+      next <- move (Trace neko) game
+      next.state.score `shouldEqual` 40
+      Array.length (placed next.state.board) `shouldEqual` 9
+      next.state.supply.remaining `shouldEqual` Limited 28
+      -- 仕様書の例のとおり、落ちた「く」と「さ」がつながる
+      again <- move (Trace [ at 0 2, at 1 1, at 2 1 ]) next
+      again.state.score `shouldEqual` 130
 
-  it "辞書にない語、逆読み、無効な経路を拒む" do
-    game <- example
-    rejection [ at 0 0, at 1 0 ] game `shouldEqual` Left (NotInDictionary "ぬや")
-    rejection (Array.reverse neko) game `shouldEqual` Left (NotInDictionary "こね")
-    rejection [ at 1 1 ] game `shouldEqual` Left (InvalidPath TooShort)
+    it "辞書にない語、逆読み、無効な経路を拒む" do
+      game <- example Config.Trace [ "さくら", "いねこ", "ぬやま" ]
+      rejection (Trace [ at 0 0, at 1 0 ]) game `shouldEqual` Just (NotInDictionary "ぬや")
+      rejection (Trace (Array.reverse neko)) game `shouldEqual` Just (NotInDictionary "こね")
+      rejection (Trace [ at 1 1 ]) game `shouldEqual` Just (InvalidPath TooShort)
 
-  it "同じ単語は1度だけ。設定で繰り返しを許せる" do
-    game <- example
-    let used = game { state { made = [ { word: "ねこ", points: 40 } ] } }
-    rejection neko used `shouldEqual` Left (AlreadyUsed "ねこ")
-    rejection neko (used { setup { rules { allowRepeatedWords = true } } }) `shouldEqual` Right unit
+    it "同じ単語は1度だけ。設定で繰り返しを許せる" do
+      game <- example Config.Trace [ "さくら", "いねこ", "ぬやま" ]
+      let used = game { state { made = [ { word: "ねこ", points: 40 } ] } }
+      rejection (Trace neko) used `shouldEqual` Just (AlreadyUsed "ねこ")
+      rejection (Trace neko) (used { setup { rules { allowRepeatedWords = true } } }) `shouldEqual` Nothing
 
-  it "同じ設定、種、手順から同じ結果になる" do
-    prepared <- setup
-    liftEffect $ quickCheck \seed moves ->
+    it "まだ使っていない単語を作れなくなったら終わり" do
+      game <- example Config.Trace [ "さくら", "いねこ", "ぬやま" ]
+      movesLeft game `shouldEqual` 2
+      movesLeft (game { state { made = [ { word: "ねこ", points: 40 }, { word: "さくら", points: 90 } ] } }) `shouldEqual` 0
+
+  describe "Core.Game の自動判定" do
+    it "入れ替えてできた単語を消し、落ちてできた単語も続けて消す" do
+      game <- example Config.Swap [ "とけい", "さらく", "ぬやま" ]
+      let dry = game { state { supply { remaining = Limited 0 } } }
+      -- 「さくら」が消えると「とけい」は落ちるだけで、もう一度並ぶ
+      result <- failLeft (play (Swap (at 1 1) (at 2 1)) dry)
+      map name result `shouldEqual` [ "動く", "さくら", "落ちる", "とけい", "落ちる" ]
+      let next = final result dry
+      next.state.score `shouldEqual` 180
+      drawn next.state.board `shouldEqual` [ "...", "...", "ぬやま" ]
+      movesLeft next `shouldEqual` 0
+
+    it "単語ができない入れ替えと、隣でない入れ替えを拒む" do
+      game <- example Config.Swap [ "...", "さらく", "ぬやま" ]
+      rejection (Swap (at 0 0) (at 1 0)) game `shouldEqual` Just NoWord
+      rejection (Swap (at 0 1) (at 1 0)) game `shouldEqual` Just NotNeighbours
+      rejection (Swap (at 0 1) (at 0 2)) game `shouldEqual` Just NotNeighbours
+      movesLeft game `shouldEqual` 1
+
+    it "長い単語を先に、同じ長さなら横を先に消す" do
+      game <- example Config.Swap [ "さくら", "く..", "ら.." ]
+      swaps game.setup game.state `shouldEqual` []
+      wide <- example Config.Swap [ "さらく", "く..", "ら.." ]
+      result <- failLeft (play (Swap (at 1 2) (at 2 2)) wide)
+      map name (Array.take 2 result) `shouldEqual` [ "動く", "さくら" ]
+      case result !! 1 of
+        Just (Cleared { ids }) -> ids `shouldEqual` [ 6, 8, 7 ]
+        _ -> pure unit
+
+    it "繰り返しを許す設定でも、連鎖は止まる" do
+      game <- example Config.Swap [ "さらく" ]
       let
-        run = foldl step (start prepared seed) (moves :: Array Int)
-        again = foldl step (start prepared seed) moves
-      in
-        (run.state.board == again.state.board && run.state.score == again.state.score) <?> show { seed, moves }
-  where
-  at column row = { column, row }
-  neko = [ at 1 1, at 2 1 ]
-  rejection path = void <<< play path
-
-  step :: Game -> Int -> Game
-  step game n = case play [ at (n `mod` 5) 0, at ((n + 1) `mod` 5) 0 ] game of
-    Left _ -> game
-    Right result -> result.game
-
-  setup :: Aff Setup
-  setup = do
-    config <- shipped
-    setupWith config.tiles config [ "さくら", "ねこ" ]
-
-  example :: Aff Game
-  example = do
-    game <- flip start 1 <$> setup
-    pure game
-      { state
-          { board = boardOf [ "さくら", "いねこ", "ぬやま" ]
-          , supply { nextId = 100 }
+        endless = game
+          { setup { rules { allowRepeatedWords = true }, tiles { tiles = [ { letter: "さ", weight: 1 } ] } }
+          , state { supply { remaining = Unlimited } }
           }
-      }
+      result <- failLeft (play (Swap (at 1 0) (at 2 0)) endless)
+      Array.length result `shouldEqual` 3
+
+  describe "Core.Game の置く操作" do
+    it "最初は半分のマスと5個の手持ちで始め、補充は減っていない" do
+      game <- flip start 1 <$> setup Config.Place
+      Array.length (placed game.state.board) `shouldEqual` 15
+      Array.length game.state.hand `shouldEqual` 5
+      game.state.supply.remaining `shouldEqual` Limited 30
+
+    it "置いてできた単語だけを消し、落とさず、手持ちを1個足す" do
+      game <- example Config.Place [ "とけい", "さ.ら", "..." ]
+      let ready = game { state { hand = [ { id: 90, letter: "く" }, { id: 91, letter: "ま" } ] } }
+      next <- move (Place 90 (at 1 1)) ready
+      drawn next.state.board `shouldEqual` [ "とけい", "...", "..." ]
+      next.state.score `shouldEqual` 90
+      map _.id next.state.hand `shouldEqual` [ 91, 100 ]
+      next.state.supply.remaining `shouldEqual` Limited 29
+
+    it "単語ができなくても置けて、駒のあるマスと盤の外には置けない" do
+      game <- example Config.Place [ "と.", ".." ]
+      let ready = game { state { hand = [ { id: 90, letter: "く" } ] } }
+      next <- move (Place 90 (at 0 0)) ready
+      drawn next.state.board `shouldEqual` [ "と.", "く." ]
+      rejection (Place 90 (at 0 1)) ready `shouldEqual` Just CannotPlace
+      rejection (Place 90 (at 5 0)) ready `shouldEqual` Just CannotPlace
+      rejection (Place 7 (at 0 0)) ready `shouldEqual` Just CannotPlace
+
+    it "手持ちか空きマスがなくなったら終わり" do
+      game <- example Config.Place [ "と.", ".." ]
+      movesLeft (game { state { hand = [] } }) `shouldEqual` 0
+      full <- example Config.Place [ "とけ", "いら" ]
+      movesLeft (full { state { hand = [ { id: 90, letter: "く" } ] } }) `shouldEqual` 0
+
+  describe "Core.Game に共通の性質" do
+    it "どの操作でも、同じ種と手順から同じ結果になり、最初の盤面に単語が並ばない" do
+      games <- traverseControls
+      liftEffect $ quickCheck' 20 \seed picks ->
+        let
+          check prepared =
+            let
+              begin = start prepared seed
+              ended = foldl step begin (picks :: Array Int)
+              again = foldl step (start prepared seed) picks
+              lined = Array.any (isNew prepared begin.state <<< _.word) (everywhere (lengths prepared) begin.state.board)
+            in
+              ended.state.board == again.state.board
+                && ended.state.score == again.state.score
+                && (prepared.settings.control == Config.Trace || not lined)
+        in
+          Array.all check games <?> show { seed, picks }
+  where
+  neko = [ at 1 1, at 2 1 ]
+
+  name = case _ of
+    Moved _ -> "動く"
+    Cleared { made } -> made.word
+    Settled _ -> "落ちる"
+
+  rejection chosen game = case play chosen game of
+    Left problem -> Just problem
+    Right _ -> Nothing
+
+  move :: Move -> Game -> Aff Game
+  move chosen game = flip final game <$> failLeft (play chosen game)
+
+  -- できる手から1つ選んで進める
+  step :: Game -> Int -> Game
+  step game n = fromMaybe game do
+    chosen <- case game.setup.settings.control of
+      Config.Trace -> Just (Trace [ at (n `mod` 5) 0, at ((n + 1) `mod` 5) 0 ])
+      Config.Swap -> swaps game.setup game.state !! 0 <#> \(Tuple a b) -> Swap a b
+      Config.Place -> do
+        tile <- game.state.hand !! (n `mod` 5)
+        pos <- Array.head (gaps game.state.board)
+        pure (Place tile.id pos)
+    case play chosen game of
+      Left _ -> Nothing
+      Right events -> Just (final events game)
+
+  setup :: Control -> Aff Setup
+  setup control = do
+    config <- shipped
+    prepared <- setupWith config.tiles config [ "さくら", "とけい", "ねこ" ]
+    pure prepared { settings { control = control } }
+
+  traverseControls = do
+    trace <- setup Config.Trace
+    swap <- setup Config.Swap
+    place <- setup Config.Place
+    -- 作れる入れ替えのある盤面がすぐ見つかるよう、文字を絞る
+    let few = map { letter: _, weight: 1 } [ "さ", "く", "ら", "と" ]
+    pure [ trace, swap { tiles { tiles = few } }, place { tiles { tiles = few } } ]
+
+  example :: Control -> Array String -> Aff Game
+  example control lines = do
+    prepared <- setup control
+    let begin = start prepared { tiles { tiles = [ { letter: "ん", weight: 1 } ] } } 1
+    pure begin { state { board = boardOf lines, supply { nextId = 100 } } }
+
+at :: Int -> Int -> Pos
+at column row = { column, row }

@@ -4,9 +4,10 @@ import Prelude
 
 import Core.Config (ConfigError(..), Problem(..), Sources, parseConfig, parseRules, parseTiles)
 import Core.Dictionary (parse)
+import Core.Dictionary (contains) as Dictionary
 import Data.Array as Array
 import Data.Either (Either(..))
-import Data.String (Pattern(..), Replacement(..), contains, replace)
+import Data.String (Pattern(..), Replacement(..), contains, replace, split)
 import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
 import Node.Encoding (Encoding(..))
@@ -21,6 +22,13 @@ spec = describe "Core.Config" do
     config <- shipped
     source <- liftEffect (readTextFile UTF8 ("public/" <> config.dictionary.wordList))
     void (failLeft (parse config.tiles source))
+
+  it "単語の一覧に、除外する語が入っていない" do
+    config <- shipped
+    source <- liftEffect (readTextFile UTF8 ("public/" <> config.dictionary.wordList))
+    excluded <- liftEffect (readTextFile UTF8 "dict/exclude.txt")
+    dictionary <- failLeft (parse config.tiles source)
+    Array.filter (Dictionary.contains dictionary) (split (Pattern "\n") excluded) `shouldEqual` []
 
   it "項目の不足を、項目名つきで拒む" $
     rejects parseRules _.rules "\"maxWordLength\": 8," "" "maxWordLength" (_ == Missing)
@@ -42,6 +50,9 @@ spec = describe "Core.Config" do
 
   it "制限時間なしで補充を無制限にする設定を拒む" $
     rejects parseRules _.rules "\"refill\": 30," "\"refill\": \"unlimited\"," "defaults.refill" isOutOfRange
+
+  it "知らない操作の名前を拒む" $
+    rejects parseRules _.rules "\"control\": \"trace\"" "\"control\": \"shake\"" "defaults.control" isOutOfRange
 
   it "駒の文字が2文字なら拒む" $
     rejects parseTiles _.tiles "\"letter\": \"あ\"" "\"letter\": \"ああ\"" "tiles.1番目.letter" isOutOfRange

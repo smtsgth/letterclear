@@ -1,6 +1,7 @@
 -- | テストで使う小さな部品。
 module Test.Fixture
   ( boardOf
+  , drawn
   , failLeft
   , readSources
   , setupWith
@@ -9,10 +10,10 @@ module Test.Fixture
 
 import Prelude
 
-import Core.Board (Board)
+import Core.Board (Board, tileAt)
 import Core.Config (Config, Sources, Tiles, configPaths, parseConfig)
 import Core.Dictionary (parse)
-import Core.Game (Setup)
+import Core.State (Setup)
 import Data.Array ((!!))
 import Data.Array as Array
 import Data.Either (Either, either)
@@ -51,13 +52,18 @@ setupWith tiles config list = do
 -- | 上の段から順に書いた文字で盤面を作る。空きは「.」で書く。
 boardOf :: Array String -> Board
 boardOf lines =
-  { rows: Array.length lines
-  , columns: Array.range 0 (width - 1) <#> \column ->
-      Array.catMaybes (Array.mapWithIndex (tile column) (Array.reverse lines))
+  { size: { columns, rows: Array.length lines }
+  , columns: Array.range 0 (columns - 1) <#> \column ->
+      Array.mapWithIndex (tile column) (Array.reverse lines)
   }
   where
-  width = maybe 0 String.length (Array.head lines)
+  columns = maybe 0 String.length (Array.head lines)
 
   tile column row line = case map String.singleton (String.toCodePointArray line) !! column of
-    Just letter | letter /= "." -> Just { id: row * width + column, letter }
+    Just letter | letter /= "." -> Just { id: row * columns + column, letter }
     _ -> Nothing
+
+-- | boardOf の逆。
+drawn :: Board -> Array String
+drawn board = Array.range (board.size.rows - 1) 0 <#> \row ->
+  joinWith "" (Array.range 0 (board.size.columns - 1) <#> \column -> maybe "." _.letter (tileAt board { column, row }))

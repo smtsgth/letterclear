@@ -1,6 +1,6 @@
 {
-  "wordList": "dict/sample.txt",
-  "name": "仮の単語リスト",
-  "version": "0",
-  "notice": "段階1の動作確認用に作った一覧です"
+  "wordList": "dict/words.txt",
+  "name": "SudachiDict core",
+  "version": "20261015",
+  "notice": "SudachiDict(Works Applications、Apache License 2.0)の普通名詞の読みを、2〜8文字のひらがなに加工して使っています"
 }

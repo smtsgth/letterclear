@@ -1,115 +1,69 @@
--- | 1手の適用と得点。画面や時計のことは知らない。
+-- | 操作の種類に応じて、始め方、1手、終わり方を選ぶ。画面や時計のことは知らない。
 module Core.Game
-  ( Event(..)
-  , Game
-  , Rejection(..)
-  , Setup
-  , State
-  , WordMade
+  ( Game
+  , Move(..)
+  , final
+  , movesLeft
   , play
-  , points
   , start
   ) where
 
 import Prelude
 
-import Core.Board (Board, Supply, empty, refill, remove)
-import Core.Config (Amount(..), Rules, Score, Settings, Tiles)
-import Core.Dictionary (Dictionary, contains)
-import Core.Path (Path, PathProblem, validate)
+import Core.Board (Pos, gaps)
+import Core.Config (Control)
+import Core.Config as Config
+import Core.Mode.Place as Place
+import Core.Mode.Swap as Swap
+import Core.Mode.Trace as Trace
+import Core.Path (Path)
 import Core.Random (fromSeed)
+import Core.State (Event(..), Rejection, Setup, State)
 import Data.Array as Array
-import Data.Either (Either(..))
-import Data.Int as Int
-import Data.String (joinWith)
-
--- | プレイの間は変わらないもの。
-type Setup =
-  { rules :: Rules
-  , settings :: Settings
-  , tiles :: Tiles
-  , dictionary :: Dictionary
-  }
-
-type WordMade = { word :: String, points :: Int }
-
-type State =
-  { board :: Board
-  , supply :: Supply
-  , score :: Int
-  , made :: Array WordMade
-  }
+import Data.Either (Either)
+import Data.Foldable (foldl)
+import Data.Set as Set
 
 type Game = { setup :: Setup, state :: State }
 
-data Rejection
-  = InvalidPath PathProblem
-  | NotInDictionary String
-  | AlreadyUsed String
+data Move
+  = Trace Path
+  | Swap Pos Pos
+  -- | 手持ちの駒の番号と、置くマス
+  | Place Int Pos
 
-derive instance Eq Rejection
+derive instance Eq Move
 
-instance Show Rejection where
-  show = case _ of
-    InvalidPath problem -> "(InvalidPath " <> show problem <> ")"
-    NotInDictionary word -> "(NotInDictionary " <> show word <> ")"
-    AlreadyUsed word -> "(AlreadyUsed " <> show word <> ")"
-
--- | 1手で起きたこと。画面はこの順に見せる。数は駒の番号。
-data Event
-  = Made WordMade
-  | Removed (Array Int)
-  | Added (Array Int)
-
-derive instance Eq Event
-
-instance Show Event where
-  show = case _ of
-    Made made -> "(Made " <> show made <> ")"
-    Removed ids -> "(Removed " <> show ids <> ")"
-    Added ids -> "(Added " <> show ids <> ")"
-
--- | 最初に並べる駒は、補充の数に含めない。
 start :: Setup -> Int -> Game
-start setup seed =
-  { setup
-  , state:
-      { board: filled.board
-      , supply: filled.supply { remaining = setup.settings.refill }
-      , score: 0
-      , made: []
-      }
-  }
+start setup seed = { setup, state: begin setup.settings.control setup supply }
   where
-  filled = refill setup.tiles.tiles (empty setup.settings.board)
-    { remaining: Unlimited, nextId: 0, gen: fromSeed seed }
+  supply = { remaining: setup.settings.refill, nextId: 0, gen: fromSeed seed }
 
-points :: Score -> Int -> Int
-points score length = Int.pow length score.exponent * score.coefficient
+  begin :: Control -> _
+  begin = case _ of
+    Config.Trace -> Trace.start
+    Config.Swap -> Swap.start
+    Config.Place -> Place.start
 
-play :: Path -> Game -> Either Rejection { game :: Game, events :: Array Event }
-play path { setup, state } =
-  case validate { min: setup.settings.minWordLength, max: setup.rules.maxWordLength } state.board path of
-    Left problem -> Left (InvalidPath problem)
-    Right tiles ->
-      let
-        word = joinWith "" (map _.letter tiles)
-        used = Array.any (\m -> m.word == word) state.made
-        made = { word, points: points setup.rules.score (Array.length tiles) }
-        ids = map _.id tiles
-        filled = refill setup.tiles.tiles (remove ids state.board) state.supply
-      in
-        if not (contains setup.dictionary word) then Left (NotInDictionary word)
-        else if used && not setup.rules.allowRepeatedWords then Left (AlreadyUsed word)
-        else Right
-          { game:
-              { setup
-              , state:
-                  { board: filled.board
-                  , supply: filled.supply
-                  , score: state.score + made.points
-                  , made: Array.snoc state.made made
-                  }
-              }
-          , events: [ Made made, Removed ids, Added filled.added ]
-          }
+play :: Move -> Game -> Either Rejection (Array Event)
+play move { setup, state } = case move of
+  Trace path -> Trace.play setup state path
+  Swap a b -> Swap.play setup state a b
+  Place id pos -> Place.play setup state id pos
+
+-- | 出来事がすべて済んだ後の状態。
+final :: Array Event -> Game -> Game
+final events game = game { state = foldl next game.state events }
+  where
+  next state = case _ of
+    Moved after -> after
+    Cleared _ -> state
+    Settled after -> after
+
+-- | 残っている手の数。0 なら終わり。
+-- | なぞる操作では作れる単語、自動判定では単語ができる入れ替え、置く操作では置ける手持ちを数える。
+movesLeft :: Game -> Int
+movesLeft { setup, state } = case setup.settings.control of
+  Config.Trace -> Set.size (Trace.words setup state)
+  Config.Swap -> Array.length (Swap.swaps setup state)
+  Config.Place -> min (Array.length state.hand) (Array.length (gaps state.board))

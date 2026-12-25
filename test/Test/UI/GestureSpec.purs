@@ -5,10 +5,11 @@ import Prelude
 import Core.Board (Pos)
 import Data.Foldable (foldl)
 import Data.Maybe (Maybe(..))
+import Data.Tuple (Tuple(..))
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 import UI.Geometry (cellAt, cellsBetween)
-import UI.Gesture (Gesture, Outcome, idle, move, press, release)
+import UI.Gesture (Gesture, Outcome, idle, move, press, release, swapMove, swapRelease)
 
 spec :: Spec Unit
 spec = do
@@ -37,6 +38,20 @@ spec = do
       (press Nothing (taps [ a, b ])).selection `shouldEqual` []
     it "タップで選んだ後になぞり始めると、前の選択を捨てる" do
       (drag [ b, c ] (taps [ a ])).submit `shouldEqual` Just [ b, c ]
+  describe "UI.Gesture の自動判定" do
+    it "上下左右の隣へ払うと、離す前に入れ替える" do
+      (swapMove right (press (Just a) idle)).swap `shouldEqual` Just (Tuple a right)
+    it "斜めへ払っても入れ替えない" do
+      (swapMove b (press (Just a) idle)).swap `shouldEqual` Nothing
+    it "隣り合う2つを順にタップすると入れ替える" do
+      let first = swapRelease (press (Just a) idle)
+      first.swap `shouldEqual` Nothing
+      first.gesture.selection `shouldEqual` [ a ]
+      (swapRelease (press (Just right) first.gesture)).swap `shouldEqual` Just (Tuple a right)
+    it "隣でない駒をタップすると選び直し、同じ駒なら選択をやめる" do
+      let first = (swapRelease (press (Just a) idle)).gesture
+      (swapRelease (press (Just b) first)).gesture.selection `shouldEqual` [ b ]
+      (swapRelease (press (Just a) first)).gesture.selection `shouldEqual` []
   describe "UI.Geometry" do
     it "下の段を0として、マスを求める" do
       cellAt 0.44 size box { x: 30.0, y: 10.0 } `shouldEqual` Just (at 1 1)
@@ -60,6 +75,9 @@ b = at 1 1
 
 c :: Pos
 c = at 1 2
+
+right :: Pos
+right = at 1 0
 
 far :: Pos
 far = at 4 4

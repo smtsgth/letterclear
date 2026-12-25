@@ -8,7 +8,7 @@
     "hints": 3
   },
   "choices": {
-    "control": ["trace"],
+    "control": ["trace", "swap", "place"],
     "timeLimitSeconds": [null, 60, 120, 180, 300],
     "refill": [0, 30, 70, "unlimited"],
     "board": [
@@ -18,6 +18,10 @@
     ],
     "minWordLength": [2, 3],
     "hints": [0, 3, "unlimited"]
+  },
+  "modes": {
+    "swap": { "minWordLength": 3 },
+    "place": { "minWordLength": 3, "handSize": 5, "filledRatio": 0.5 }
   },
   "maxWordLength": 8,
   "score": { "exponent": 2, "coefficient": 10 },
