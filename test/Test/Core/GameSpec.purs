@@ -19,6 +19,7 @@ import Data.Either (Either(..))
 import Data.Foldable (foldl, for_)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Set as Set
+import Data.String (joinWith)
 import Data.Tuple (Tuple(..))
 import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
@@ -121,35 +122,43 @@ spec = do
       map _.id next.state.hand `shouldEqual` [ 91, 100 ]
       next.state.supply.remaining `shouldEqual` Limited 29
 
-    it "補充なしでは、空きマスと同じ数の手持ちを最初に配り、置き切ったら終わる" do
+    it "補充なしでは手持ちがなく、最初の空きマスと同じ数の好きな文字を置いたら終わる" do
       prepared <- setup Config.Place
       let
         begin shape = start prepared { settings { refill = Limited 0, shape = shape } } 1
         playOut game = maybe game playOut do
-          tile <- Array.head game.state.hand
           pos <- Array.head (gaps game.state.board)
-          case play (Place tile.id pos) game of
+          if movesLeft game == 0 then Nothing
+          else case play (Write "さ" pos) game of
             Left _ -> Nothing
             Right events -> Just (final events game)
-      Array.length (begin Nothing).state.hand `shouldEqual` 15
+      (begin Nothing).state.hand `shouldEqual` []
+      movesLeft (begin Nothing) `shouldEqual` 15
       -- 凸の5×6は26マス。半分に駒を置く
-      Array.length (placed (begin (Just "convex")).state.board) `shouldEqual` 13
-      Array.length (begin (Just "convex")).state.hand `shouldEqual` 13
-      let over = playOut (begin Nothing)
-      over.state.hand `shouldEqual` []
-      movesLeft over `shouldEqual` 0
+      movesLeft (begin (Just "convex")) `shouldEqual` 13
+      movesLeft (playOut (begin Nothing)) `shouldEqual` 0
+      movesLeft (start prepared { settings { refill = Limited 0 }, rules { modes { place { lettersPerGap = 0.5 } } } } 1) `shouldEqual` 7
 
-    it "補充なしで単語を残す設定なら、消さずに得点し、次の単語にも使える" do
-      game <- example Config.Place [ "さく.", "..め", "..じ" ]
+    it "好きな文字で横と縦に1語ずつ作れ、得点を合わせて同時に消える" do
+      game <- example Config.Place [ "さく.", "..く", "..だ" ]
       let
-        hand = [ { id: 90, letter: "ら" } ]
-        ready refill = game
-          { setup { settings { refill = refill }, rules { modes { place { keepWordsWithoutRefill = true } } } }, state { hand = hand } }
-      kept <- move (Place 90 (at 2 2)) (ready (Limited 0))
-      drawn kept.state.board `shouldEqual` [ "さくら", "..め", "..じ" ]
-      kept.state.score `shouldEqual` 90
-      cleared <- move (Place 90 (at 2 2)) (ready (Limited 30))
-      drawn cleared.state.board `shouldEqual` [ "...", "..め", "..じ" ]
+        ready = game
+          { setup { settings { refill = Limited 0 }, tiles { tiles = [ { letter: "ん", weight: 1 }, { letter: "ら", weight: 1 } ] } }
+          , state { supply { remaining = Limited 5 } }
+          }
+        letter = Write "ら" (at 2 2)
+      cleared <- move letter ready
+      drawn cleared.state.board `shouldEqual` [ "...", "...", "..." ]
+      map _.word cleared.state.made `shouldEqual` [ "さくら", "らくだ" ]
+      cleared.state.score `shouldEqual` 180
+      movesLeft cleared `shouldEqual` 4
+      map (_.hint) (hint ready) `shouldEqual` Just { cells: [ at 2 2 ], tile: Nothing, letter: Just "ら" }
+
+    it "駒にない文字と、駒のあるマスや盤の外には書けない" do
+      game <- example Config.Place [ "と.", ".." ]
+      rejection (Write "ア" (at 0 0)) game `shouldEqual` Just CannotPlace
+      rejection (Write "ん" (at 0 1)) game `shouldEqual` Just CannotPlace
+      rejection (Write "ん" (at 9 0)) game `shouldEqual` Just CannotPlace
 
     it "欠けたマスには置けず、並びもそこで切れる" do
       game <- example Config.Place [ "さく×ら", "...." ]
@@ -205,17 +214,17 @@ spec = do
     it "なぞる操作では、やさしい語を先に選び、最初の2文字を示す" do
       game <- example Config.Trace [ "さくら", "いねこ", "ぬやま" ]
       let shown easy = map (_.hint) (hint game { setup { easy = Set.fromFoldable easy } })
-      shown [ "ねこ" ] `shouldEqual` Just { cells: neko, tile: Nothing }
-      shown [ "さくら" ] `shouldEqual` Just { cells: [ at 0 2, at 1 2 ], tile: Nothing }
+      shown [ "ねこ" ] `shouldEqual` Just { cells: neko, tile: Nothing, letter: Nothing }
+      shown [ "さくら" ] `shouldEqual` Just { cells: [ at 0 2, at 1 2 ], tile: Nothing, letter: Nothing }
 
     it "自動判定では、入れ替えると単語ができる2つを示す" do
       game <- example Config.Swap [ "さらく", "いぬま" ]
-      map (_.hint) (hint game) `shouldEqual` Just { cells: [ at 1 1, at 2 1 ], tile: Nothing }
+      map (_.hint) (hint game) `shouldEqual` Just { cells: [ at 1 1, at 2 1 ], tile: Nothing, letter: Nothing }
 
     it "置く操作では、手持ちの駒と置き場所を示す" do
       game <- example Config.Place [ "さく.", "..." ]
       map (_.hint) (hint game { state { hand = [ { id: 50, letter: "ま" }, { id: 51, letter: "ら" } ] } })
-        `shouldEqual` Just { cells: [ at 2 1 ], tile: Just 51 }
+        `shouldEqual` Just { cells: [ at 2 1 ], tile: Just 51, letter: Nothing }
 
     it "形のある盤面でも、最初の駒は欠けたマスに入らない" do
       games <- traverseControls
@@ -247,8 +256,7 @@ spec = do
 
   name = case _ of
     Moved _ -> "動く"
-    Cleared { made } -> made.word
-    Kept { made } -> made.word
+    Cleared { made } -> joinWith "" (map _.word made)
     Settled _ -> "落ちる"
 
   rejection chosen game = case play chosen game of
@@ -275,7 +283,7 @@ spec = do
   setup :: Control -> Aff Setup
   setup control = do
     config <- shipped
-    prepared <- setupWith config.tiles config [ "さくら", "とけい", "ねこ" ]
+    prepared <- setupWith config.tiles config [ "さくら", "とけい", "ねこ", "らくだ" ]
     pure prepared { settings { control = control } }
 
   traverseControls = do

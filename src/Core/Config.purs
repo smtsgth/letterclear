@@ -9,6 +9,7 @@ module Core.Config
   , ConfigError(..)
   , Control(..)
   , DictionaryInfo
+  , KeyPage
   , Location
   , Modes
   , Pos
@@ -27,6 +28,7 @@ module Core.Config
   , boardShape
   , configPaths
   , describeError
+  , freeLetters
   , minWordLength
   , offers
   , parseBackgrounds
@@ -142,7 +144,7 @@ type Choices =
 -- | 操作ごとの決まり。なぞる操作の最短は、遊ぶ人が選ぶので、ここにはない。
 type Modes =
   { swap :: { minWordLength :: Int }
-  , place :: { minWordLength :: Int, handSize :: Int, filledRatio :: Number, keepWordsWithoutRefill :: Boolean }
+  , place :: { minWordLength :: Int, handSize :: Int, filledRatio :: Number, lettersPerGap :: Number }
   }
 
 type Score = { exponent :: Int, coefficient :: Int }
@@ -160,10 +162,14 @@ type Rules =
 
 type TileWeight = { letter :: String, weight :: Int }
 
+-- | 好きな文字を選ぶ一覧の1枚。段ごとに文字を並べ、「・」は何も置かない。
+type KeyPage = { label :: String, rows :: Array String }
+
 type Tiles =
   { script :: String
   , tiles :: Array TileWeight
   , enlarge :: Object String
+  , keyboard :: Array KeyPage
   }
 
 -- | 高さ(Hz)の列。順に鳴らす。
@@ -177,7 +183,6 @@ type Ui =
   , tickMs :: Int
   , minTilePx :: Int
   , maxTilePx :: Int
-  , handRowMax :: Int
   , hitRadius :: Number
   , volume :: Number
   , sounds :: Sounds
@@ -279,7 +284,11 @@ type Text =
   , confirmClear :: String
   , cleared :: String
   , background :: String
-  , howToHandNoRefill :: String
+  , howToWrite :: String
+  , howToEndWrite :: String
+  , hintWrite :: String
+  , hintWriteFound :: String
+  , placesLeft :: String
   , refillNoneForPlace :: String
   , figureTraceBefore :: String
   , figureTraceAfter :: String
@@ -454,8 +463,9 @@ parseRules = parseFile configPaths.rules \at json -> do
     handSize <- key "handSize" (within 1 10) at json
     filledRatio <- key "filledRatio" number at json
     check (filledRatio >= 0.0 && filledRatio < 1.0) (child at "filledRatio") "0以上1未満にしてください"
-    keepWordsWithoutRefill <- key "keepWordsWithoutRefill" boolean at json
-    pure { minWordLength: minLength, handSize, filledRatio, keepWordsWithoutRefill }
+    lettersPerGap <- key "lettersPerGap" number at json
+    check (lettersPerGap > 0.0) (child at "lettersPerGap") "0より大きくしてください"
+    pure { minWordLength: minLength, handSize, filledRatio, lettersPerGap }
 
   scoreOf at json = do
     exponent <- key "exponent" (within 0 5) at json
@@ -494,13 +504,23 @@ parseTiles = parseFile configPaths.tiles \at json -> do
   script <- key "script" string at json
   tiles <- key "tiles" (array tile) at json
   enlarge <- key "enlarge" letterMap at json
-  let letters = map _.letter tiles
+  keyboard <- key "keyboard" (array keyPage) at json
+  let
+    letters = map _.letter tiles
+    keys = Array.filter (_ /= "・") (keyboard >>= _.rows >>= String.toCodePointArray >>> map String.singleton)
   check (Array.length (Array.nub letters) == Array.length letters) (child at "tiles")
     "同じ文字が2回以上あります"
   check (sum (map _.weight tiles) > 0) (child at "tiles")
     "weight が1以上の文字を、少なくとも1つ書いてください"
-  pure { script, tiles, enlarge }
+  check (Array.sort keys == Array.sort letters) (child at "keyboard")
+    "tiles の文字を、1回ずつすべて並べてください"
+  pure { script, tiles, enlarge, keyboard }
   where
+  keyPage at json = do
+    label <- key "label" string at json
+    rows <- key "rows" (array string) at json
+    pure { label, rows }
+
   tile at json = do
     letter <- key "letter" oneLetter at json
     weight <- key "weight" (within 0 1000000) at json
@@ -520,13 +540,12 @@ parseUi = parseFile configPaths.ui \at json -> do
   tickMs <- key "tickMs" (atLeast 1) at json
   minTilePx <- key "minTilePx" (atLeast 1) at json
   maxTilePx <- key "maxTilePx" (atLeast minTilePx) at json
-  handRowMax <- key "handRowMax" (within 1 20) at json
   hitRadius <- key "hitRadius" number at json
   check (hitRadius > 0.0 && hitRadius <= 0.5) (child at "hitRadius") "0より大きく0.5以下にしてください"
   volume <- key "volume" number at json
   check (volume >= 0.0 && volume <= 1.0) (child at "volume") "0以上1以下にしてください"
   sounds <- key "sounds" soundsOf at json
-  pure { moveMs, vanishMs, fallMs, shakeMs, tickMs, minTilePx, maxTilePx, handRowMax, hitRadius, volume, sounds }
+  pure { moveMs, vanishMs, fallMs, shakeMs, tickMs, minTilePx, maxTilePx, hitRadius, volume, sounds }
   where
   soundsOf at json = do
     noteMs <- key "noteMs" (atLeast 1) at json
@@ -572,6 +591,10 @@ boardShape rules { board, shape } = fromMaybe { size: board, missing: [] } do
   id <- shape
   { drawings } <- Array.find (\option -> option.id == id) rules.shapes
   Array.find (\drawing -> drawing.size == board) drawings
+
+-- | 手持ちを使わず、好きな文字を選んで置く遊び方か。
+freeLetters :: Settings -> Boolean
+freeLetters settings = settings.control == Place && settings.refill == Limited 0
 
 -- | 保存してあった設定が、今の選択肢にすべてあるか。
 offers :: Rules -> Settings -> Boolean

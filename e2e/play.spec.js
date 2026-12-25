@@ -8,6 +8,7 @@ async function open(page, { letters, words, rules = (value) => value }) {
         script: "ひらがな",
         tiles: letters.map((letter) => ({ letter, weight: 1 })),
         enlarge: {},
+        keyboard: [{ label: "すべて", rows: [letters.join("")] }],
       },
     }),
   );
@@ -394,32 +395,80 @@ test("盤面の形を選ぶと、欠けたマスは描かれず、駒も入ら�
   await expect(page.locator(".cell")).toHaveCount(26);
 });
 
-test("補充なしの置く操作は、すべての手持ちを見せ、どの段からでも置ける", async ({ page }) => {
-  await open(page, { letters: ["ね", "こ"], words: ["ねこね"] });
+async function openFree(page, rules) {
+  await open(page, { letters: ["ね", "こ"], words: ["ねねね"], rules });
   await page.locator("#open-rules").click();
   await choose(page, "操作", "置く");
   await choose(page, "駒の補充", "なし");
   await choose(page, "制限時間", "3分");
   await page.locator("#close-rules").click();
   await begin(page);
-  const hand = page.locator(".hand-tile");
-  await expect(hand).toHaveCount(15);
-  const overflow = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
-  expect(overflow).toBe(0);
+}
 
-  const letter = await hand.nth(9).textContent();
-  await hand.nth(9).click();
-  await expect(hand.nth(9)).toHaveClass(/selected/);
+test("補充なしの置く操作は、好きな文字を選び直して置け、単語になると消える", async ({ page }) => {
+  await openFree(page, (rules) => ({
+    ...rules,
+    modes: { ...rules.modes, place: { ...rules.modes.place, filledRatio: 0, lettersPerGap: 0.2 } },
+  }));
+  await expect(page.locator(".hand-tile")).toHaveCount(0);
+  await expect(page.locator("#refill")).toHaveText("あと6個");
   const board = await page.locator("#board").boundingBox();
-  const tiles = await readTiles(page);
-  const gap = [0, 1, 2, 3, 4].flatMap((column) => [0, 1, 2, 3, 4, 5].map((row) => ({ column, row })))
-    .find(({ column, row }) => !tiles.some((tile) => tile.column === column && tile.row === row));
-  await page.mouse.click(board.x + (board.width / 5) * (gap.column + 0.5), board.y + (board.height / 6) * (5.5 - gap.row));
-  await expect(hand).toHaveCount(14);
-  if ((await page.locator("#score").textContent()) === "0点") {
-    const placed = (await readTiles(page)).find((tile) => tile.column === gap.column && tile.row === gap.row);
-    expect(placed.letter).toBe(letter);
+  const write = async (column, ...letters) => {
+    await page.mouse.click(board.x + (board.width / 5) * (column + 0.5), board.y + 10);
+    await expect(page.locator("#confirm")).toBeDisabled();
+    for (const letter of letters) await page.locator(".key", { hasText: letter }).click();
+    await expect(page.locator(".draft")).toHaveText(letters.at(-1));
+    await page.locator("#confirm").click();
+    await expect(page.locator("#keys")).toHaveCount(0);
+  };
+  await write(0, "こ", "ね");
+  await expect(page.locator(".tile")).toHaveText(["ね"]);
+  await expect(page.locator("#pause")).toBeEnabled();
+  await write(1, "ね");
+  await expect(page.locator("#pause")).toBeEnabled();
+  await write(2, "ね");
+  await expect(page.locator("#score")).toHaveText("90点");
+  await expect(page.locator(".tile")).toHaveCount(0);
+  await expect(page.locator("#refill")).toHaveText("あと3個");
+  // 使った単語は、もう消えない。決めた数を置くと終わる
+  for (const column of [0, 1, 2]) {
+    await expect(page.locator("#pause")).toBeEnabled();
+    await write(column, "ね");
   }
+  await expect(page.locator("#result")).toHaveText("90点");
+});
+
+test("文字の一覧は、選んだマスを隠さず、スクロールなしで収まり、濁点の文字に切り替えられる", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("#open-rules").click();
+  await choose(page, "操作", "置く");
+  await choose(page, "駒の補充", "なし");
+  await choose(page, "制限時間", "3分");
+  await page.locator("#close-rules").click();
+  await begin(page);
+  await expect(page.locator("#refill")).toHaveText("あと15個");
+  const taken = new Set((await readTiles(page)).map(({ column, row }) => `${column},${row}`));
+  const board = await page.locator("#board").boundingBox();
+  for (let row = 0; row < 6; row++) {
+    const column = [0, 1, 2, 3, 4].find((n) => !taken.has(`${n},${row}`));
+    if (column === undefined) continue;
+    const point = { x: board.x + (board.width / 5) * (column + 0.5), y: board.y + (board.height / 6) * (5.5 - row) };
+    await page.mouse.click(point.x, point.y);
+    const keys = await page.locator("#keys").boundingBox();
+    const cell = await page.locator(".draft").boundingBox();
+    expect(cell.y + cell.height <= keys.y + 1 || cell.y >= keys.y + keys.height - 1).toBe(true);
+    await page.locator("#stop-writing").click();
+    await expect(page.locator("#keys")).toHaveCount(0);
+  }
+  const [column, row] = [0, 1, 2, 3, 4].flatMap((c) => [0, 1, 2, 3, 4, 5].map((r) => [c, r])).find((p) => !taken.has(p.join()));
+  await page.mouse.click(board.x + (board.width / 5) * (column + 0.5), board.y + (board.height / 6) * (5.5 - row));
+  await expect(page.locator(".key")).toHaveCount(45);
+  await page.locator(".turn").click();
+  await expect(page.locator(".key")).toHaveCount(25);
+  await page.locator(".key", { hasText: "ぱ" }).click();
+  await expect(page.locator(".draft")).toHaveText("ぱ");
+  const overflow = await page.evaluate(() => [document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth]);
+  expect(overflow).toEqual([0, 0]);
 });
 
 test("背景を選ぶと変わり、開き直しても残る", async ({ page }) => {

@@ -36,7 +36,7 @@ play setup state path = do
     ids = map _.id tiles
     filled = refill setup.tiles.tiles (settle (remove ids state.board)) state.supply
   pure
-    [ Cleared { made, ids }
+    [ Cleared { made: [ made ], ids }
     , Settled (award made state { board = filled.board, supply = filled.supply })
     ]
 

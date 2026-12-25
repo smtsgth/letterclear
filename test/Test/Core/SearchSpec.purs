@@ -38,6 +38,7 @@ spec = describe "Core.Search" do
     { script: ""
     , tiles: [ { letter: "あ", weight: 1 }, { letter: "い", weight: 1 }, { letter: "う", weight: 1 } ]
     , enlarge: Object.empty
+    , keyboard: []
     }
 
 -- | 3×2 の盤面で、同じマスを使わない2〜4マスのすべての順。

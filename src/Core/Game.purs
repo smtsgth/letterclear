@@ -14,7 +14,7 @@ module Core.Game
 
 import Prelude
 
-import Core.Board (Pos, gaps)
+import Core.Board (Pos)
 import Core.Config (Amount(..), Control)
 import Core.Config as Config
 import Core.Mode.Place as Place
@@ -37,6 +37,8 @@ data Move
   | Swap Pos Pos
   -- | 手持ちの駒の番号と、置くマス
   | Place Int Pos
+  -- | 好きな文字と、置くマス
+  | Write String Pos
 
 derive instance Eq Move
 
@@ -56,6 +58,7 @@ play move { setup, state } = case move of
   Trace path -> Trace.play setup state path
   Swap a b -> Swap.play setup state a b
   Place id pos -> Place.play setup state id pos
+  Write letter pos -> Place.write setup state letter pos
 
 -- | 出来事がすべて済んだ後の状態。
 final :: Array Event -> Game -> Game
@@ -64,7 +67,6 @@ final events game = game { state = foldl next game.state events }
   next state = case _ of
     Moved after -> after
     Cleared _ -> state
-    Kept _ -> state
     Settled after -> after
 
 -- | 残っている手の数。0 なら終わり。
@@ -73,10 +75,10 @@ movesLeft :: Game -> Int
 movesLeft { setup, state } = case setup.settings.control of
   Config.Trace -> Set.size (Trace.words setup state)
   Config.Swap -> Array.length (Swap.swaps setup state)
-  Config.Place -> min (Array.length state.hand) (Array.length (gaps state.board))
+  Config.Place -> Place.movesLeft setup state
 
--- | 光らせるマスと、手持ちの駒の番号。
-type Hint = { cells :: Array Pos, tile :: Maybe Int }
+-- | 光らせるマス、手持ちの駒の番号、好きな文字を置くときの文字。
+type Hint = { cells :: Array Pos, tile :: Maybe Int, letter :: Maybe String }
 
 -- | ヒントを1つ出し、残りの回数を減らす。出せるものがなければ減らさない。
 hint :: Game -> Maybe { hint :: Hint, game :: Game }
@@ -87,9 +89,12 @@ hint game@{ setup, state } = case state.hintsLeft of
   where
   spend left shown = { hint: shown, game: game { state { hintsLeft = left } } }
   found = case setup.settings.control of
-    Config.Trace -> Trace.hint setup state <#> \cells -> { cells, tile: Nothing }
-    Config.Swap -> Swap.hint setup state <#> \(Tuple a b) -> { cells: [ a, b ], tile: Nothing }
-    Config.Place -> Place.hint setup state <#> \(Tuple id pos) -> { cells: [ pos ], tile: Just id }
+    Config.Trace -> Trace.hint setup state <#> \cells -> { cells, tile: Nothing, letter: Nothing }
+    Config.Swap -> Swap.hint setup state <#> \(Tuple a b) -> { cells: [ a, b ], tile: Nothing, letter: Nothing }
+    Config.Place
+      | Config.freeLetters setup.settings ->
+          Place.hintLetter setup state <#> \(Tuple letter pos) -> { cells: [ pos ], tile: Nothing, letter: Just letter }
+      | otherwise -> Place.hint setup state <#> \(Tuple id pos) -> { cells: [ pos ], tile: Just id, letter: Nothing }
 
 -- | 制限時間を、経過した分だけ減らす。
 tick :: Int -> Game -> Game

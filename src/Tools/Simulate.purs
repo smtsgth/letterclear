@@ -5,7 +5,7 @@ module Tools.Simulate (main) where
 import Prelude
 
 import Core.Board (gaps)
-import Core.Config (Amount(..), Control(..), configPaths, describeError, parseConfig)
+import Core.Config (Amount(..), Control(..), configPaths, describeError, freeLetters, parseConfig)
 import Core.Dictionary (parse)
 import Core.Dictionary as Dictionary
 import Core.Game (Game, Move)
@@ -109,6 +109,7 @@ choose :: Game -> Gen -> Tuple (Maybe Move) Gen
 choose { setup, state } gen = case setup.settings.control of
   Trace -> pick (map Game.Trace (paths (lengths setup) setup.dictionary (isNew setup state) state.board)) gen
   Swap -> pick (map (\(Tuple a b) -> Game.Swap a b) (Swap.swaps setup state)) gen
+  Place | freeLetters setup.settings -> pick (Game.Write <$> map _.letter setup.tiles.tiles <*> gaps state.board) gen
   Place -> pick (Game.Place <$> map _.id state.hand <*> gaps state.board) gen
   where
   pick :: Array Move -> Gen -> Tuple (Maybe Move) Gen

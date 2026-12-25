@@ -8,12 +8,11 @@ module UI.Play
 
 import Prelude
 
-import Core.Board (Placed, Pos, Tile, cells, placed, tileAt)
+import Core.Board (Placed, Pos, Tile, cells, gaps, placed, tileAt)
 import Core.Config (Amount(..), BoardSize, Control, Sounds, Text, Ui)
 import Core.Config as Config
 import Core.Game (Game, Hint, Move(..))
 import Core.Game as Game
-import Core.Mode.Place as Place
 import Core.Mode.Swap (swapped)
 import Core.State (Event(..), Rejection(..), Setup)
 import Core.State (State) as S
@@ -25,6 +24,7 @@ import Data.Foldable (foldl, for_)
 import Data.Int as Int
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (joinWith)
+import Data.String.CodeUnits (singleton, toCharArray)
 import Data.DateTime.Instant (unInstant)
 import Data.Time.Duration (Milliseconds(..))
 import Data.Tuple (Tuple(..))
@@ -71,8 +71,6 @@ data Phase
   | Moving
   | Shaking (Array Pos)
   | Vanishing (Array Int)
-  -- | できた単語の駒を示すだけで、消さない
-  | Praising (Array Int)
   -- | 盤面を隠し、時計を止めている間
   | Paused
   | Asking Question
@@ -91,6 +89,9 @@ derive instance Eq End
 -- | 手持ちから選んだ駒。at は、押したまま動かしている間の指の位置。
 type Held = { id :: Int, at :: Maybe Point }
 
+-- | 好きな文字を置くマスと、確定する前の文字。
+type Writing = { pos :: Pos, letter :: Maybe String }
+
 type State =
   { setup :: Setup
   , text :: Text
@@ -102,6 +103,8 @@ type State =
   , movesLeft :: Int
   , gesture :: Gesture
   , held :: Maybe Held
+  , writing :: Maybe Writing
+  , keyPage :: Int
   , lastPoint :: Maybe Point
   , phase :: Phase
   , message :: String
@@ -117,6 +120,11 @@ data Action
   | Tick
   | Hidden
   | UseHint
+  | PickCell Web.Event
+  | PickLetter String
+  | TurnKeys Int
+  | StopWriting
+  | Confirm
   | Pause
   | Open Output
   | Press Web.Event
@@ -148,12 +156,16 @@ initialState { setup, text, ui, start, sound, best } =
   , movesLeft
   , gesture: Gesture.idle
   , held: Nothing
+  , writing: Nothing
+  , keyPage: 0
   , lastPoint: Nothing
   , phase: next game movesLeft
   , message: case setup.settings.control of
       Config.Trace -> text.hintTrace
       Config.Swap -> text.hintSwap
-      Config.Place -> text.hintPlace
+      Config.Place
+        | Config.freeLetters setup.settings -> text.hintWrite
+        | otherwise -> text.hintPlace
   , hint: Nothing
   , tickedAt: Nothing
   , pauseNext: false
@@ -176,13 +188,9 @@ boardRef = H.RefLabel "board"
 handRef :: H.RefLabel
 handRef = H.RefLabel "hand"
 
--- | 手持ちは、小さな盤面とみなして場所を調べる。多いときは何段かに分ける。
-handSize :: Setup -> Ui -> BoardSize
-handSize setup ui = { columns: ceilDiv capacity rows, rows }
-  where
-  capacity = Place.handCapacity setup
-  rows = ceilDiv capacity ui.handRowMax
-  ceilDiv a b = (a + b - 1) / b
+-- | 手持ちは、横1段の盤面とみなして場所を調べる。
+handSize :: Setup -> BoardSize
+handSize setup = { columns: setup.rules.modes.place.handSize, rows: 1 }
 
 render :: forall slots m. State -> H.ComponentHTML Action slots m
 render state =
@@ -214,14 +222,18 @@ render state =
     , HH.div
         [ HP.id "board"
         , HP.ref boardRef
+        -- 押した指を離した所に一覧が開いても、そのまま文字を選ばないよう、離し終えてから開く
+        , HE.handler (Web.EventType "click") PickCell
         , HP.classes (if isShaking then [ H.ClassName "shaking" ] else [])
         ]
         [ HH.div_ (map (\pos -> HH.div [ HP.class_ (H.ClassName "cell"), HP.style (position pos) ] []) (cells game.board))
         , HK.div [ HP.id "tiles" ] (map tile (Array.sortWith _.tile.id (placed game.board)))
         , line
         , HH.div_ target
+        , HH.div_ draft
         ]
     , case control of
+        Config.Place | free -> keys
         Config.Place -> HH.div [ HP.id "hand", HP.ref handRef ] (map handTile game.hand)
         _ -> HH.p [ HP.id "left" ] [ HH.text leftText ]
     , HH.footer_
@@ -256,7 +268,8 @@ render state =
   control = setup.settings.control
   game = state.game.state
   size = game.board.size
-  hand = handSize setup ui
+  hand = handSize setup
+  free = Config.freeLetters setup.settings
 
   scoreText points = fill text.score [ Tuple "points" (show points) ]
 
@@ -314,9 +327,11 @@ render state =
 
   letters = Array.mapMaybe (map _.letter <<< tileAt game.board)
 
-  supplyText = case game.supply.remaining of
-    Limited n -> fill text.refillLeft [ Tuple "count" (show n) ]
-    Unlimited -> text.refillUnlimited
+  supplyText =
+    if free then fill text.placesLeft [ Tuple "count" (show state.movesLeft) ]
+    else case game.supply.remaining of
+      Limited n -> fill text.refillLeft [ Tuple "count" (show n) ]
+      Unlimited -> text.refillUnlimited
 
   -- 知らない単語だけが残ったときにやめやすいよう、補充が尽きたら残りを示す
   leftText = case game.supply.remaining, control of
@@ -328,9 +343,8 @@ render state =
     [ "--columns:" <> show size.columns
     , "--rows:" <> show size.rows
     -- 縦に収める段の数。置く操作では、手持ちの段が加わる
-    , "--stack:" <> show (if control == Config.Place then size.rows + hand.rows else size.rows)
+    , "--stack:" <> show (if control == Config.Place && not free then size.rows + 1 else size.rows)
     , "--hand:" <> show hand.columns
-    , "--hand-rows:" <> show hand.rows
     , "--min-tile:" <> show ui.minTilePx <> "px"
     , "--max-tile:" <> show ui.maxTilePx <> "px"
     , "--vanish:" <> show ui.vanishMs <> "ms"
@@ -353,7 +367,6 @@ render state =
     selected = if Array.elem pos selection || state.gesture.pressed == Just pos then [ "selected" ] else []
     vanishing = case state.phase of
       Vanishing ids | Array.elem id ids -> [ "vanishing" ]
-      Praising ids | Array.elem id ids -> [ "selected" ]
       _ -> []
     hinted = if (Array.elem pos <<< _.cells <$> state.hint) == Just true then [ "hinted" ] else []
 
@@ -362,6 +375,37 @@ render state =
     Config.Place, Just { cells } -> map mark cells
     _, _ -> []
   mark pos = HH.div [ HP.class_ (H.ClassName "target"), HP.style (position pos) ] []
+
+  draft = case state.writing of
+    Just { pos, letter } ->
+      [ HH.div [ HP.classes (map H.ClassName [ "tile", "draft" ]), HP.style (position pos) ]
+          [ HH.span_ [ HH.text (fromMaybe "" letter) ] ]
+      ]
+    Nothing -> []
+
+  -- 選んだマスを隠さないよう、下のほうのマスなら画面の上に開く
+  keys = case state.writing of
+    Nothing -> HH.text ""
+    Just { pos, letter } ->
+      HH.div [ HP.id "keys", HP.classes (if pos.row * 2 < size.rows then [ H.ClassName "above" ] else []) ]
+        ( map keyRow (maybe [] _.rows (setup.tiles.keyboard !! state.keyPage)) <>
+            [ HH.footer_
+                ( Array.mapWithIndex turn setup.tiles.keyboard <>
+                    [ item "stop-writing" StopWriting text.close
+                    , HH.button [ HP.id "confirm", HP.disabled (letter == Nothing), HP.classes (if letter == Nothing then [ H.ClassName "spent" ] else []), HE.onClick (const Confirm) ]
+                        [ HH.text text.controlPlace ]
+                    ]
+                )
+            ]
+        )
+      where
+      keyRow row = HH.div_ (map (key <<< singleton) (toCharArray row))
+      key name
+        | name == "・" = HH.i_ []
+        | otherwise = HH.button [ HP.class_ (H.ClassName (if letter == Just name then "key chosen" else "key")), HE.onClick (const (PickLetter name)) ] [ HH.text name ]
+      turn index { label }
+        | index == state.keyPage = HH.text ""
+        | otherwise = HH.button [ HP.class_ (H.ClassName "turn"), HE.onClick (const (TurnKeys index)) ] [ HH.text label ]
 
   handTile :: Tile -> H.ComponentHTML Action slots m
   handTile { id, letter } =
@@ -407,7 +451,7 @@ handleAction = case _ of
       H.modify_ _ { game = Game.tick elapsed state.game }
       over <- H.gets (Game.timeUp <<< _.game)
       when over do
-        H.modify_ _ { gesture = Gesture.idle, held = Nothing, lastPoint = Nothing }
+        H.modify_ _ { gesture = Gesture.idle, held = Nothing, writing = Nothing, lastPoint = Nothing }
         let selection = state.gesture.selection
         if state.setup.settings.control == Config.Trace && Array.length selection > 1 then play (Trace selection)
         else conclude
@@ -428,24 +472,38 @@ handleAction = case _ of
         , message = case setup.settings.control of
             Config.Trace -> text.hintFound
             Config.Swap -> text.hintSwapFound
-            Config.Place -> text.hintPlaceFound
+            Config.Place -> case found.hint.letter of
+              Just letter -> fill text.hintWriteFound [ Tuple "letter" letter ]
+              Nothing -> text.hintPlaceFound
         }
       progress
 
   Pause -> do
-    H.modify_ _ { phase = Paused, gesture = Gesture.idle, held = Nothing, lastPoint = Nothing }
+    H.modify_ _ { phase = Paused, gesture = Gesture.idle, held = Nothing, writing = Nothing, lastPoint = Nothing }
     progress
 
   Open output -> H.raise output
 
-  Press event -> whenIdle \state -> withPointer event \pointer -> when (pointer.button == 0) do
+  PickCell event -> whenIdle \state -> when (Config.freeLetters state.setup.settings) $ withPointer event \{ point } -> do
+    cell <- boardCell state point
+    let chosen = cell >>= \pos -> if Array.elem pos (gaps state.game.state.board) then Just { pos, letter: Nothing } else Nothing
+    H.modify_ _ { writing = chosen }
+
+  PickLetter letter -> whenIdle \state -> H.modify_ _ { writing = state.writing <#> _ { letter = Just letter } }
+  TurnKeys index -> H.modify_ _ { keyPage = index }
+  StopWriting -> H.modify_ _ { writing = Nothing }
+  Confirm -> whenIdle \{ writing } -> for_ writing \{ pos, letter } -> for_ letter \chosen -> do
+    H.modify_ _ { writing = Nothing, keyPage = 0 }
+    play (Write chosen pos)
+
+  Press event -> whenHolding \state -> withPointer event \pointer -> when (pointer.button == 0) do
     cell <- boardCell state pointer.point
     case state.setup.settings.control of
       Config.Place -> do
-        let hand = handSize state.setup state.ui
+        let hand = handSize state.setup
         slot <- locate handRef (cellAt wholeCell hand <@> pointer.point)
         let
-          picked = slot >>= \{ column, row } -> state.game.state.hand !! ((hand.rows - 1 - row) * hand.columns + column)
+          picked = slot >>= \{ column } -> state.game.state.hand !! column
         H.modify_ _
           { held = case picked of
               Just { id } -> Just { id, at: Nothing }
@@ -455,7 +513,7 @@ handleAction = case _ of
       _ -> H.modify_ _ { gesture = Gesture.press (cell >>= occupied state) state.gesture }
     H.modify_ _ { lastPoint = Just pointer.point }
 
-  Move event -> whenIdle \state -> withPointer event \pointer -> case state.lastPoint of
+  Move event -> whenHolding \state -> withPointer event \pointer -> case state.lastPoint of
     Nothing -> pure unit
     Just from
       -- 画面の外でボタンを離したとき
@@ -477,7 +535,7 @@ handleAction = case _ of
                   step outcome pos = if isJust outcome.swap then outcome else Gesture.swapMove pos outcome.gesture
                 swapWith (foldl step { gesture: state.gesture, swap: Nothing } tiles)
 
-  Release event -> whenIdle \state -> do
+  Release event -> whenHolding \state -> do
     H.modify_ _ { lastPoint = Nothing }
     case state.setup.settings.control of
       Config.Trace -> do
@@ -510,6 +568,9 @@ handleAction = case _ of
     H.put ((initialState { setup, text, ui, start: New seed, sound, best }) { tickedAt = tickedAt })
     progress
   where
+  -- 好きな文字を置くときは、なぞる操作も手持ちも使わない
+  whenHolding run = whenIdle \state -> when (not (Config.freeLetters state.setup.settings)) (run state)
+
   occupied state pos = pos <$ tileAt state.game.state.board pos
 
   -- なぞる操作では斜めに動きやすいよう角を避け、置く操作ではマス全体で受ける
@@ -584,8 +645,13 @@ play move = do
           H.modify_ _ { phase = Moving }
           show' state
           wait ui.moveMs
-        Cleared { made, ids } -> celebrate made (Vanishing ids)
-        Kept { made, ids } -> celebrate made (Praising ids)
+        Cleared { made, ids } -> do
+          chime _.made
+          H.modify_ _
+            { phase = Vanishing ids
+            , message = joinWith " " (made <#> \{ word, points } -> fill text.made [ Tuple "word" word, Tuple "points" (show points) ])
+            }
+          wait ui.vanishMs
         Settled state -> do
           H.modify_ _ { phase = Moving }
           show' state
@@ -593,16 +659,6 @@ play move = do
       movesLeft <- H.gets (Game.movesLeft <<< _.game)
       H.modify_ _ { movesLeft = movesLeft }
       conclude
-
-  where
-  celebrate made phase = do
-    { text, ui } <- H.get
-    chime _.made
-    H.modify_ _
-      { phase = phase
-      , message = fill text.made [ Tuple "word" made.word, Tuple "points" (show made.points) ]
-      }
-    wait ui.vanishMs
 
 -- | 1手が済んだ後、続けるか、終わるか、中断するかを決める。
 conclude :: forall slots m. MonadAff m => H.HalogenM State Action slots Output m Unit

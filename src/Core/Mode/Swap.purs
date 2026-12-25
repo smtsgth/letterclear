@@ -63,7 +63,7 @@ chain setup cleared state = case foundExcept cleared setup state of
       filled = refill setup.tiles.tiles (settle (remove ids state.board)) state.supply
       next = award made state { board = filled.board, supply = filled.supply }
     in
-      [ Cleared { made, ids }, Settled next ] <> chain setup (Array.snoc cleared made.word) next
+      [ Cleared { made: [ made ], ids }, Settled next ] <> chain setup (Array.snoc cleared made.word) next
 
 found :: Setup -> State -> Maybe (Tuple Line WordMade)
 found = foundExcept []

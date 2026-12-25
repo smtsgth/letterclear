@@ -72,9 +72,7 @@ data Event
   -- | 入れ替えた、または置いた直後の状態
   = Moved State
   -- | 単語ができた。ids は消える駒の番号
-  -- | 単語はできたが、駒は盤面に残る
-  | Kept { made :: WordMade, ids :: Array Int }
-  | Cleared { made :: WordMade, ids :: Array Int }
+  | Cleared { made :: Array WordMade, ids :: Array Int }
   -- | 消えた後、落下や補充まで済んだ状態
   | Settled State
 

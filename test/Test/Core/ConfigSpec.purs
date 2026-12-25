@@ -89,6 +89,10 @@ spec = describe "Core.Config" do
   it "知らない操作の名前を拒む" $
     rejects parseRules _.rules "\"control\": \"trace\"" "\"control\": \"shake\"" "defaults.control" isOutOfRange
 
+  it "文字を選ぶ一覧に、足りない文字や重なる文字があれば拒む" do
+    rejects parseTiles _.tiles "\"がざだばぱ\"" "\"がざだば・\"" "keyboard" isOutOfRange
+    rejects parseTiles _.tiles "\"がざだばぱ\"" "\"がざだばばぱ\"" "keyboard" isOutOfRange
+
   it "駒の文字が2文字なら拒む" $
     rejects parseTiles _.tiles "\"letter\": \"あ\"" "\"letter\": \"ああ\"" "tiles.1番目.letter" isOutOfRange
 

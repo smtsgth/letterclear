@@ -6,6 +6,8 @@ import Core.Config (Amount(..), Control(..))
 import Core.Records (Entry, best, entryOf, for, insert)
 import Data.Foldable (foldl)
 import Data.Maybe (Maybe(..))
+import Data.String (Pattern(..), Replacement(..), replace)
+import Data.Tuple (Tuple(..))
 import Foreign.Object as Object
 import Core.Game (start)
 import Test.Fixture (setupWith, shipped)
@@ -36,6 +38,15 @@ spec = describe "Core.Records" do
       old = """{"timeLimitSeconds":null,"refill":30,"minWordLength":2,"hints":3,"control":"trace","board":{"rows":6,"columns":5}}"""
     for rules rules.defaults (Object.singleton old [ entry 40 "a" ]) `shouldEqual` [ entry 40 "a" ]
     best rules (rules.defaults { shape = Just "convex" }) (insert rules rules.defaults (entry 40 "a") Object.empty) `shouldEqual` Nothing
+
+  it "好きな文字を置く記録は、配られた駒を置いていた頃の記録と混ぜない" do
+    { rules } <- shipped
+    let
+      old = """{"timeLimitSeconds":null,"shape":null,"refill":0,"minWordLength":3,"hints":3,"control":"place","board":{"rows":6,"columns":5}}"""
+      free = rules.defaults { control = Place, refill = Limited 0 }
+      dealt = Object.fromFoldable (map (\name -> Tuple name [ entry 40 "a" ]) [ old, replace (Pattern "\"shape\":null,") (Replacement "") old ])
+    for rules free dealt `shouldEqual` []
+    for rules free (insert rules free (entry 90 "b") dealt) `shouldEqual` [ entry 90 "b" ]
 
   it "最短の長さが固定の操作では、選んであった長さの違いで分けない" do
     { rules } <- shipped

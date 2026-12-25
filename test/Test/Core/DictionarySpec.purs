@@ -56,4 +56,4 @@ spec = describe "Core.Dictionary" do
     words dictionary `shouldEqual` [ "あい", "いあ" ]
 
 tilesOf :: Array String -> Tiles
-tilesOf letters = { script: "", tiles: map { letter: _, weight: 1 } letters, enlarge: Object.empty }
+tilesOf letters = { script: "", tiles: map { letter: _, weight: 1 } letters, enlarge: Object.empty, keyboard: [] }

@@ -32,7 +32,6 @@ body {
     min((100vw - var(--page-margin) * 2) / var(--columns), (100dvh - var(--chrome-height)) / var(--stack)),
     var(--max-tile)
   );
-  --hand-tile: min(var(--tile-size), (100vw - var(--page-margin) * 2) / var(--hand));
   min-height: 100dvh;
   padding: var(--page-margin);
   display: flex;
@@ -144,11 +143,9 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 }
 #left { margin: 0; min-height: 24px; }
 #hand {
-  width: calc(var(--hand-tile) * var(--hand));
-  height: calc(var(--hand-tile) * var(--hand-rows));
+  width: calc(var(--tile-size) * var(--hand));
+  height: calc(var(--tile-size));
   display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
   background: var(--panel);
   border-radius: 6px;
   cursor: pointer;
@@ -156,8 +153,29 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
   user-select: none;
   -webkit-user-select: none;
 }
-.hand-tile { width: var(--hand-tile); height: var(--hand-tile); padding: 4px; }
-.hand-tile > span { font-size: calc(var(--hand-tile) * 0.48); }
+.hand-tile { width: var(--tile-size); height: var(--tile-size); padding: 4px; }
+/* 好きな文字を選ぶ一覧。盤面を見ながら選べるよう、画面の半分だけに出す */
+#keys {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  z-index: 1;
+  width: min(100vw, 480px);
+  translate: -50% 0;
+  padding: 8px 4px;
+  display: grid;
+  gap: 4px;
+  background: var(--panel);
+  border-radius: 10px 10px 0 0;
+}
+#keys.above { top: 0; bottom: auto; border-radius: 0 0 10px 10px; }
+#keys > div { display: flex; justify-content: center; gap: 3px; }
+#keys > div > * { flex: 0 1 44px; min-height: 40px; }
+.key { padding: 0; background: var(--tile); color: var(--tile-ink); font: 20px/1 var(--letter-font); }
+.key.chosen { background: var(--selected); color: #fff; outline: 3px solid var(--selected-edge); outline-offset: -3px; }
+#keys footer { padding-top: 4px; }
+.tile.draft { animation: none; }
+.tile.draft > span { border: 3px dashed var(--selected); }
 main {
   max-width: 440px;
   min-height: 100dvh;

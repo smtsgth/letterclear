@@ -6,7 +6,7 @@ import Prelude
 import App.Load (Loaded)
 import App.Storage (Prefs, Saved)
 import App.Storage as Storage
-import Core.Config (Control(..), Settings, allowed, minWordLength, offers)
+import Core.Config (Control(..), Settings, allowed, freeLetters, minWordLength, offers)
 import Core.Records (Records)
 import Core.Records as Records
 import Data.Array as Array
@@ -229,7 +229,7 @@ handleAction = case _ of
       , settings = fromMaybe rules.defaults (Array.find (offers rules) (Array.fromFoldable stored.settings))
       }
     for_ records \stored -> H.modify_ _ { records = stored }
-    H.modify_ _ { saved = Array.find (offers rules <<< _.settings) (Array.fromFoldable saved) }
+    H.modify_ _ { saved = Array.find (resumable rules) (Array.fromFoldable saved) }
 
   Start -> do
     saved <- H.gets _.saved
@@ -282,6 +282,10 @@ handleAction = case _ of
     Play.OpenPrefs -> handleAction (Open (EditPrefs false))
     Play.ToTitle -> H.modify_ _ { screen = Title }
   where
+  -- 補充なしで配られた駒を置いていた頃の続きは、今のルールでは続けられない
+  resumable rules { settings, state } =
+    offers rules settings && not (freeLetters settings && not (Array.null state.hand))
+
   -- その操作で初めて遊ぶときは、先に遊び方を見せる
   begin = do
     { prefs, settings } <- H.get
