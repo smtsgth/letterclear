@@ -1,0 +1,170 @@
+{
+  "volumeSteps": 10,
+  "musicVolume": 0.6,
+  "musicStep": 5,
+  "effectVolume": 1,
+  "effectStep": 6,
+  "instruments": {
+    "koto": {"kind": "string", "gain": 0.8, "params": {"decay": 2.6, "brightness": 0.55, "pluck": 0.12, "drive": 0}},
+    "shamisen": {"kind": "string", "gain": 0.42, "params": {"decay": 0.7, "brightness": 0.9, "pluck": 0.07, "drive": 0.8}},
+    "sanshin": {"kind": "string", "gain": 0.5, "params": {"decay": 0.9, "brightness": 0.75, "pluck": 0.1, "drive": 0.35}},
+    "shakuhachi": {"kind": "wind", "gain": 0.5, "params": {"attack": 0.09, "release": 0.18, "breath": 0.22, "vibrato": 0.006, "overtone": 0.25}},
+    "shinobue": {"kind": "wind", "gain": 0.32, "params": {"attack": 0.04, "release": 0.08, "breath": 0.1, "vibrato": 0.004, "overtone": 0.35}},
+    "taiko": {"kind": "drum", "gain": 0.75, "params": {"decay": 0.7, "bend": 0.6, "bendTime": 0.04, "click": 0.25}},
+    "tsuzumi": {"kind": "drum", "gain": 0.7, "params": {"decay": 0.32, "bend": -0.25, "bendTime": 0.05, "click": 0.15}},
+    "kane": {"kind": "struck", "gain": 0.12, "params": {"decay": 0.35, "partials": 5, "stretch": 1.45, "click": 0.1}},
+    "suzu": {"kind": "struck", "gain": 0.3, "params": {"decay": 1.6, "partials": 4, "stretch": 1.5, "click": 0}},
+    "hyoshigi": {"kind": "struck", "gain": 0.7, "params": {"decay": 0.13, "partials": 3, "stretch": 1.35, "click": 0.5}},
+    "koma": {"kind": "struck", "gain": 0.7, "params": {"decay": 0.07, "partials": 3, "stretch": 1.6, "click": 0.8}}
+  },
+  "effects": {
+    "start": {
+      "tempo": 240,
+      "parts": [
+        { "instrument": "hyoshigi", "notes": "C#6:2 C#6" }
+      ]
+    },
+    "place": {
+      "tempo": 240,
+      "parts": [
+        { "instrument": "koma", "notes": "G5" }
+      ]
+    },
+    "made": {
+      "tempo": 400,
+      "parts": [
+        { "instrument": "koto", "notes": "E5 A5 B5 E6" }
+      ]
+    },
+    "rejected": {
+      "tempo": 240,
+      "parts": [
+        { "instrument": "tsuzumi", "notes": "D3 D3" }
+      ]
+    },
+    "hint": {
+      "tempo": 240,
+      "parts": [
+        { "instrument": "suzu", "notes": "B5 E6" }
+      ]
+    },
+    "over": {
+      "tempo": 300,
+      "parts": [
+        { "instrument": "taiko", "notes": "G2:2 G2 G2 G2:7.5" },
+        { "instrument": "koto", "notes": "- - - - - A3:.5 B3:.5 C4:.5 E4:.5 F4:.5 A4:.5 B4:.5 C5:.5 E5:.5 A5:2" }
+      ]
+    }
+  },
+  "tunes": [
+    {
+      "id": "sakura",
+      "name": "さくらさくら",
+      "tempo": 76,
+      "repeat": 2,
+      "parts": [
+        { "instrument": "koto", "notes": "A4 A4 B4:2 | A4 A4 B4:2 | A4 B4 C5 B4 | A4 B4:0.5 A4:0.5 F4:2 | E4 C4 E4 F4 | E4 E4:0.5 C4:0.5 B3:2 | A4 B4 C5 B4 | A4 B4:0.5 A4:0.5 F4:2 | E4 C4 E4 F4 | E4 E4:0.5 C4:0.5 B3:2 | A4 A4 B4:2 | A4 A4 B4:2 | E4 F4 B4:0.5 A4:0.5 F4 | E4:4" },
+        { "instrument": "koto", "notes": "A2:2 E3:2 | A2:2 E3:2 | A2 E3 A3 E3 | F2 C3 F3:2 | C3:2 F3:2 | A2:2 E3:2 | A2 E3 A3 E3 | F2 C3 F3:2 | C3:2 F3:2 | A2:2 E3:2 | A2:2 E3:2 | A2:2 E3:2 | F2:2 B2:2 | E2 B2 E3:2" }
+      ]
+    },
+    {
+      "id": "asagiri",
+      "name": "朝霧",
+      "tempo": 58,
+      "repeat": 1,
+      "parts": [
+        { "instrument": "shakuhachi", "notes": "E5:3 C5 | B4:3 - | A4 B4 C5:2 | B4:4 | E5:2 A5:2 | F5:0.5 E5:2.5 C5 | B4 F4 A4:2 | E4:3 - | E4 F4 A4:2 | B4:3 - | C5 E5 C5 B4 | A4:3 - | B4 C5 E5:2 | A5:3 F5 | E5 C5 B4 F4 | E4:3 -" },
+        { "instrument": "koto", "notes": "E2:2 E3:0.5 A3:0.5 B3:0.5 E4:0.5 | B2:2 A3:0.5 B3:0.5 E4:0.5 A4:0.5 | A2:2 A3:0.5 E4:0.5 A4:0.5 B4:0.5 | E2:2 E3:0.5 B3:0.5 E4" }
+      ]
+    },
+    {
+      "id": "matsuri",
+      "name": "祭りばやし",
+      "tempo": 132,
+      "repeat": 2,
+      "parts": [
+        { "instrument": "shinobue", "notes": "A5:0.5 A5:0.5 C6 A5 G5 | E5:0.5 G5:0.5 A5 G5:2 | E5:0.5 E5:0.5 G5 E5 D5 | A4:0.5 D5:0.5 E5 D5:2 | A5:0.5 A5:0.5 C6 D6 C6 | A5:0.5 C6:0.5 A5 G5:2 | E5 G5:0.5 E5:0.5 D5 C5 | A4:3 - | D5 E5 G5:0.5 E5:0.5 D5 | E5 G5 A5:2 | C6 A5:0.5 G5:0.5 A5 G5 | E5:3 - | D6:0.5 D6:0.5 C6 A5 G5 | A5:0.5 G5:0.5 E5 G5:2 | E5 G5:0.5 E5:0.5 D5 C5 | A4:3 -" },
+        { "instrument": "taiko", "notes": "G2 G2:0.5 G2:0.5 G2 - | G2 G2:0.5 G2:0.5 G2:0.5 G2:0.5 G2 | G2 G2:0.5 G2:0.5 G2 - | G2:0.5 G2:0.5 G2 G2 -" },
+        { "instrument": "kane", "notes": "E6 -:0.5 E6:0.5 E6 E6:0.5 E6:0.5" }
+      ]
+    },
+    {
+      "id": "chikurin",
+      "name": "竹林の風",
+      "tempo": 54,
+      "repeat": 1,
+      "parts": [
+        { "instrument": "shakuhachi", "notes": "A4:4 | B4:1.5 D5:0.5 B4:2 | A4:2 G4:2 | E4:3 - | G4:3 A4 | D5:2 B4:2 | A4:1.5 G4:0.5 E4:2 | D4:3 - | D5:4 | E5:1.5 G5:0.5 E5:2 | D5:2 B4 A4 | B4:3 - | A4:2 B4 A4 | G4:2 E4:2 | G4:1.5 E4:0.5 B3:2 | D4:3 -" },
+        { "instrument": "koto", "notes": "D3 - D4+G4 - | -:4 | G3 - G4+A4 - | -:2 D5:0.5 B4:0.5 A4" },
+        { "instrument": "suzu", "notes": "-:4 | -:4 | -:4 | -:4 | -:4 | -:4 | -:3 D6 | -:4" }
+      ]
+    },
+    {
+      "id": "tsukimi",
+      "name": "月見",
+      "tempo": 66,
+      "repeat": 1,
+      "parts": [
+        { "instrument": "koto", "notes": "A4 D5 E5:2 | F5 E5:0.5 D5:0.5 Bb4:2 | A4 Bb4 D5 E5 | D5:3 - | A5 F5 E5:2 | F5:0.5 E5:0.5 D5 Bb4:2 | D5 Bb4:0.5 F4:0.5 A4:2 | A4:3 - | E5 F5 A5:2 | D6 Bb5:0.5 A5:0.5 F5:2 | A5 F5 E5 D5 | E5:3 - | D5:0.5 E5:0.5 F5 E5:2 | D5:0.5 Bb4:0.5 A4 F4:2 | E4 F4 Bb4 F4 | A4:3 -" },
+        { "instrument": "koto", "notes": "A2 A3 D4 A3 | Bb2 A3 Bb3 A3 | D3 A3 D4 A3 | A2 A3 E4:2" },
+        { "instrument": "suzu", "notes": "E6:4 | -:4 | -:4 | -:4 | -:4 | -:4 | -:4 | -:4" }
+      ]
+    },
+    {
+      "id": "furin",
+      "name": "風鈴",
+      "tempo": 88,
+      "repeat": 2,
+      "parts": [
+        { "instrument": "koto", "notes": "G5:0.5 E5:0.5 D5 E5:2 | B4:0.5 D5:0.5 E5 D5:2 | B4 D5 G5 E5 | D5:3 - | B5:0.5 A5:0.5 G5 A5:2 | G5:0.5 E5:0.5 D5 E5:2 | D5 B4 A4 B4 | G4:3 - | G5 A5 B5:2 | A5:0.5 G5:0.5 E5 G5:2 | D5:0.5 E5:0.5 G5 E5 D5 | B4:3 - | G5 A5:0.5 B5:0.5 D6:2 | B5 A5:0.5 G5:0.5 A5:2 | G5:0.5 E5:0.5 D5 B4 A4 | G4:3 -" },
+        { "instrument": "koto", "notes": "G2:0.5 G3:0.5 B3:0.5 G3:0.5 G2:0.5 G3:0.5 B3:0.5 G3:0.5 | A2:0.5 E3:0.5 A3:0.5 E3:0.5 A2:0.5 E3:0.5 A3:0.5 E3:0.5 | D3:0.5 G3:0.5 B3:0.5 G3:0.5 D3:0.5 G3:0.5 B3:0.5 G3:0.5 | G2:0.5 D3:0.5 G3:0.5 B3:0.5 G3:2" },
+        { "instrument": "suzu", "notes": "-:4 | G6:2 -:2 | -:4 | D6 -:3 | -:4 | -:4 | E6:2 -:2 | -:4" }
+      ]
+    },
+    {
+      "id": "ryukyu",
+      "name": "南の島",
+      "tempo": 104,
+      "repeat": 2,
+      "parts": [
+        { "instrument": "sanshin", "notes": "C5 B4:0.5 G4:0.5 B4 C5 | E5:1.5 C5:0.5 B4:2 | G4 F4:0.5 E4:0.5 F4 G4 | C4:3 - | C5 E5:0.5 F5:0.5 E5 C5 | B4:1.5 C5:0.5 G4:2 | F4 G4:0.5 F4:0.5 E4 B3 | C4:3 - | F5:1.5 E5:0.5 C5:2 | E5 C5:0.5 B4:0.5 C5:2 | G4 B4 C5 B4 | G4:3 - | F5 E5:0.5 C5:0.5 E5 C5 | B4 G4:0.5 F4:0.5 G4:2 | E4 F4:0.5 E4:0.5 C4 B3 | C4:3 -" },
+        { "instrument": "koto", "notes": "C2:1.5 G2:0.5 C3:2 | F2:1.5 C3:0.5 F3:2 | G2:1.5 C3:0.5 G3:2 | C2:1.5 G2:0.5 C3:2" },
+        { "instrument": "taiko", "notes": "G2:1.5 C3:0.5 C3:2" }
+      ]
+    },
+    {
+      "id": "roji",
+      "name": "路地の三味線",
+      "tempo": 112,
+      "repeat": 2,
+      "parts": [
+        { "instrument": "shamisen", "notes": "D5:0.5 D5:0.5 Bb4 A4 Bb4 | A4:0.5 G4:0.5 A4 -:2 | G4:0.5 A4:0.5 Bb4 A4 G4 | Eb4:0.5 G4:0.5 D4 -:2 | D5 G5:0.5 Eb5:0.5 D5 Bb4 | D5:0.5 Bb4:0.5 A4 -:2 | A4:0.5 G4:0.5 Eb4 G4 Bb3 | D4 D4:0.5 D4:0.5 D4 - | G5 Eb5:0.5 D5:0.5 Eb5 D5 | Bb4:0.5 D5:0.5 A4 -:2 | D5 Bb4:0.5 A4:0.5 Bb4 A4 | G4:0.5 Eb4:0.5 G4 -:2 | A4 Bb4:0.5 D5:0.5 G5 D5 | Bb4:0.5 A4:0.5 G4 -:2 | Eb4:0.5 G4:0.5 A4 Eb4 Bb3 | D4 D4:0.5 D4:0.5 D4 -" },
+        { "instrument": "shamisen", "notes": "D3 - A3 - | D3 A3:0.5 A3:0.5 D3 A3" },
+        { "instrument": "tsuzumi", "notes": "-:4 | -:2 A3 A3:0.5 A3:0.5" }
+      ]
+    },
+    {
+      "id": "yukiakari",
+      "name": "雪明かり",
+      "tempo": 60,
+      "repeat": 2,
+      "parts": [
+        { "instrument": "koto", "notes": "E5:1.5 G5:0.5 B5:2 | G5:0.5 F#5:0.5 E5 B4:2 | E5 F#5 G5 E5 | F#5:3 - | B5:1.5 G5:0.5 F#5:2 | G5:0.5 E5:0.5 B4 G4:2 | F#4 G4 B4 F#4 | E4:3 -" },
+        { "instrument": "koto", "notes": "E2 E3:0.5 G3:0.5 B3:2 | C3 E3:0.5 G3:0.5 E4:2 | B2 E3:0.5 B3:0.5 E4:2 | E2 B2:0.5 E3:0.5 B3:2" },
+        { "instrument": "shakuhachi", "notes": "-:4 | -:4 | -:4 | -:2 B4:2 | -:4 | -:4 | -:4 | E4:3 -" }
+      ]
+    },
+    {
+      "id": "hanafubuki",
+      "name": "花吹雪",
+      "tempo": 126,
+      "repeat": 2,
+      "parts": [
+        { "instrument": "koto", "notes": "G4:0.5 C5:0.5 D5:0.5 F5:0.5 G5:0.5 F5:0.5 D5:0.5 C5:0.5 | D5:0.5 F5:0.5 G5:0.5 C6:0.5 Bb5:2 | G5:0.5 Bb5:0.5 G5:0.5 F5:0.5 D5:0.5 F5:0.5 D5:0.5 C5:0.5 | G4:0.5 Bb4:0.5 C5:0.5 D5:0.5 C5:2 | G4:0.5 C5:0.5 D5:0.5 F5:0.5 G5:0.5 Bb5:0.5 C6:0.5 D6:0.5 | C6:0.5 Bb5:0.5 G5:0.5 F5:0.5 G5:2 | D5:0.5 F5:0.5 D5:0.5 C5:0.5 Bb4:0.5 C5:0.5 Bb4:0.5 F4:0.5 | G4 G4+G5 G4:2 | D5:1.5 F5:0.5 G5:2 | Bb5 G5:0.5 F5:0.5 D5:2 | F5:0.5 G5:0.5 F5:0.5 D5:0.5 C5 D5 | G4:3 - | D5:1.5 F5:0.5 G5:2 | C6 Bb5:0.5 G5:0.5 C6:2 | G5:0.5 F5:0.5 D5:0.5 C5:0.5 D5:0.5 C5:0.5 Bb4:0.5 F4:0.5 | G4 G4+G5 G4:2" },
+        { "instrument": "koto", "notes": "G2 G3 D3 G3 | C3 G3 F3 Bb3 | D3 G3 F3 Bb3 | G2 D3 G3:2" },
+        { "instrument": "shinobue", "notes": "-:4 | -:4 | -:4 | -:4 | G5:2 C6:2 | Bb5 G5 F5:2 | D5 F5 C5 Bb4 | G4:3 -" },
+        { "instrument": "taiko", "notes": "G2:2 G2 - | G2 G2 C3:0.5 C3:0.5 C3" }
+      ]
+    }
+  ]
+}

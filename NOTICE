@@ -1,0 +1,13 @@
+letterclear の単語の一覧 public/dict/words.txt は、SudachiDict core 20261015
+(https://github.com/WorksApplications/SudachiDict)を加工したものです。
+
+加工の内容: 普通名詞の読みから、ひらがなで2〜8文字になるものを取り出し、小さい文字を
+大きい文字に直した。「を」「ゔ」「ー」を含む語と、dict/exclude.txt の語を除き、重複をまとめて
+並べ替えた。加工の手順は src/Tools/Dict.purs にある。
+
+SudachiDict は Apache License 2.0 で配布されている。ライセンスの全文は
+public/dict/LICENSE-2.0.txt、含まれる UniDic と NEologd の表示は public/dict/LEGAL にある。
+
+画面の文字には、Zen Maru Gothic (https://github.com/googlefonts/zen-marugothic) から必要な
+文字だけを取り出したフォントを使う。SIL Open Font License 1.1 で配布されていて、全文は
+public/OFL-1.1.txt にある。取り出す手順は tools/font.mjs にある。

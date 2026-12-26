@@ -1,0 +1,53 @@
+package:
+  name: letterclear
+  dependencies:
+    - aff
+    - affjax
+    - affjax-web
+    - argonaut-codecs
+    - argonaut-core
+    - arrays
+    - bifunctors
+    - console
+    - datetime
+    - effect
+    - either
+    - enums
+    - exceptions
+    - foldable-traversable
+    - foreign-object
+    - halogen
+    - halogen-subscriptions
+    - http-methods
+    - integers
+    - js-date
+    - js-uri
+    - maybe
+    - node-buffer
+    - node-fs
+    - node-process
+    - now
+    - numbers
+    - ordered-collections
+    - prelude
+    - random
+    - record
+    - strings
+    - transformers
+    - tuples
+    - web-dom
+    - web-events
+    - web-html
+    - web-storage
+    - web-uievents
+  build:
+    strict: true
+  test:
+    main: Test.Main
+    dependencies:
+      - quickcheck
+      - spec
+      - spec-node
+workspace:
+  packageSet:
+    registry: 88.0.0

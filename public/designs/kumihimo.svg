@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+  <g transform="rotate(0 50 50)"><path d="M0 0H100V8H0Z" fill="#dcae4a"/><path d="M2 0h6l-4 8h-6ZM14 0h6l-4 8h-6ZM26 0h6l-4 8h-6ZM38 0h6l-4 8h-6ZM50 0h6l-4 8h-6ZM62 0h6l-4 8h-6ZM74 0h6l-4 8h-6ZM86 0h6l-4 8h-6ZM98 0h6l-4 8h-6Z" fill="#5b3a86"/></g>
+  <g transform="rotate(90 50 50)"><path d="M0 0H100V8H0Z" fill="#dcae4a"/><path d="M2 0h6l-4 8h-6ZM14 0h6l-4 8h-6ZM26 0h6l-4 8h-6ZM38 0h6l-4 8h-6ZM50 0h6l-4 8h-6ZM62 0h6l-4 8h-6ZM74 0h6l-4 8h-6ZM86 0h6l-4 8h-6ZM98 0h6l-4 8h-6Z" fill="#5b3a86"/></g>
+  <g transform="rotate(180 50 50)"><path d="M0 0H100V8H0Z" fill="#dcae4a"/><path d="M2 0h6l-4 8h-6ZM14 0h6l-4 8h-6ZM26 0h6l-4 8h-6ZM38 0h6l-4 8h-6ZM50 0h6l-4 8h-6ZM62 0h6l-4 8h-6ZM74 0h6l-4 8h-6ZM86 0h6l-4 8h-6ZM98 0h6l-4 8h-6Z" fill="#5b3a86"/></g>
+  <g transform="rotate(270 50 50)"><path d="M0 0H100V8H0Z" fill="#dcae4a"/><path d="M2 0h6l-4 8h-6ZM14 0h6l-4 8h-6ZM26 0h6l-4 8h-6ZM38 0h6l-4 8h-6ZM50 0h6l-4 8h-6ZM62 0h6l-4 8h-6ZM74 0h6l-4 8h-6ZM86 0h6l-4 8h-6ZM98 0h6l-4 8h-6Z" fill="#5b3a86"/></g>
+  <circle cx="7" cy="7" r="7" fill="#5b3a86" stroke="#dcae4a" stroke-width="2"/>
+  <circle cx="93" cy="7" r="7" fill="#5b3a86" stroke="#dcae4a" stroke-width="2"/>
+  <circle cx="7" cy="93" r="7" fill="#5b3a86" stroke="#dcae4a" stroke-width="2"/>
+  <circle cx="93" cy="93" r="7" fill="#5b3a86" stroke="#dcae4a" stroke-width="2"/>
+</svg>
