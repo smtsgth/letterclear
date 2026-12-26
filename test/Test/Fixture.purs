@@ -36,8 +36,9 @@ readSources = liftEffect ado
   text <- read configPaths.text
   dictionary <- read configPaths.dictionary
   backgrounds <- read configPaths.backgrounds
+  designs <- read configPaths.designs
   sound <- read configPaths.sound
-  in { rules, tiles, ui, text, dictionary, backgrounds, sound }
+  in { rules, tiles, ui, text, dictionary, backgrounds, designs, sound }
   where
   read path = readTextFile UTF8 ("public/" <> path)
 

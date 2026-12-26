@@ -3,6 +3,7 @@ module Core.Config
   ( Amount(..)
   , module Decode
   , Background
+  , Design
   , BoardShape
   , BoardSize
   , Choices
@@ -28,6 +29,7 @@ module Core.Config
   , minWordLength
   , offers
   , parseBackgrounds
+  , parseDesigns
   , parseConfig
   , parseDictionaryInfo
   , parseRules
@@ -38,7 +40,7 @@ module Core.Config
 
 import Prelude
 
-import Core.Config.Decode (ConfigError(..), Decoder, Problem(..), array, atLeast, boolean, check, child, key, nullable, number, object, oneLetter, parseFile, string, strings, within)
+import Core.Config.Decode (ConfigError(..), Decoder, Location, Problem(..), array, atLeast, boolean, check, child, key, nullable, number, object, oneLetter, parseFile, string, strings, within)
 import Core.Config.Decode (ConfigError(..), Location, Problem(..), describeError) as Decode
 import Core.Sound (Sound, parseSound)
 import Data.Argonaut.Core (toNumber, toString)
@@ -273,6 +275,10 @@ type Text =
   , music :: String
   , musicOff :: String
   , musicAll :: String
+  , soundVolume :: String
+  , musicVolume :: String
+  , design :: String
+  , designMixed :: String
   , background :: String
   , howToWrite :: String
   , howToEndWrite :: String
@@ -293,6 +299,8 @@ type Text =
   }
 
 -- | 画面の背景。絵柄は color の上に敷き詰める。
+type Design = { id :: String, name :: String, color :: String, image :: String }
+
 type Background =
   { id :: String
   , name :: String
@@ -317,6 +325,7 @@ type Config =
   , text :: Text
   , dictionary :: DictionaryInfo
   , backgrounds :: Array Background
+  , designs :: Array Design
   , sound :: Sound
   }
 
@@ -328,6 +337,7 @@ type Sources =
   , text :: String
   , dictionary :: String
   , backgrounds :: String
+  , designs :: String
   , sound :: String
   }
 
@@ -339,17 +349,18 @@ configPaths =
   , text: "config/text.json"
   , dictionary: "config/dictionary.json"
   , backgrounds: "config/backgrounds.json"
+  , designs: "config/designs.json"
   , sound: "config/sound.json"
   }
 
 -- | すべてのファイルを調べ、誤りはファイルごとに最初の1件を集めて返す。
 parseConfig :: Sources -> Either (Array ConfigError) Config
 parseConfig sources =
-  case rules, tiles, ui, text, dictionary, backgrounds, sound of
-    Right r, Right t, Right u, Right x, Right d, Right b, Right s ->
-      Right { rules: r, tiles: t, ui: u, text: x, dictionary: d, backgrounds: b, sound: s }
-    _, _, _, _, _, _, _ ->
-      Left (errors rules <> errors tiles <> errors ui <> errors text <> errors dictionary <> errors backgrounds <> errors sound)
+  case rules, tiles, ui, text, dictionary, backgrounds, designs, sound of
+    Right r, Right t, Right u, Right x, Right d, Right b, Right g, Right s ->
+      Right { rules: r, tiles: t, ui: u, text: x, dictionary: d, backgrounds: b, designs: g, sound: s }
+    _, _, _, _, _, _, _, _ ->
+      Left (errors rules <> errors tiles <> errors ui <> errors text <> errors dictionary <> errors backgrounds <> errors designs <> errors sound)
   where
   rules = parseRules sources.rules
   tiles = parseTiles sources.tiles
@@ -357,6 +368,7 @@ parseConfig sources =
   text = parseText sources.text
   dictionary = parseDictionaryInfo sources.dictionary
   backgrounds = parseBackgrounds sources.backgrounds
+  designs = parseDesigns sources.designs
   sound = parseSound configPaths.sound sources.sound
 
   errors :: forall a. Either ConfigError a -> Array ConfigError
@@ -519,8 +531,7 @@ parseText = parseFile configPaths.text strings
 parseBackgrounds :: String -> Either ConfigError (Array Background)
 parseBackgrounds = parseFile configPaths.backgrounds \at json -> do
   backgrounds <- array background at json
-  let ids = map _.id backgrounds
-  check (Array.length (Array.nub ids) == Array.length ids) at "同じ id が2回以上あります"
+  distinct at backgrounds
   pure backgrounds
   where
   background at json = do
@@ -530,6 +541,26 @@ parseBackgrounds = parseFile configPaths.backgrounds \at json -> do
     panel <- key "panel" string at json
     image <- key "image" (nullable string) at json
     pure { id, name, color, panel, image }
+
+parseDesigns :: String -> Either ConfigError (Array Design)
+parseDesigns = parseFile configPaths.designs \at json -> do
+  designs <- array design at json
+  check (not (Array.null designs)) at "1つ以上要ります"
+  distinct at designs
+  pure designs
+  where
+  design at json = do
+    id <- key "id" string at json
+    name <- key "name" string at json
+    color <- key "color" string at json
+    image <- key "image" string at json
+    pure { id, name, color, image }
+
+distinct :: forall r. Location -> Array { id :: String | r } -> Either ConfigError Unit
+distinct at options =
+  check (Array.length (Array.nub ids) == Array.length ids) at "同じ id が2回以上あります"
+  where
+  ids = map _.id options
 
 parseDictionaryInfo :: String -> Either ConfigError DictionaryInfo
 parseDictionaryInfo = parseFile configPaths.dictionary \at json -> do

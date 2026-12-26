@@ -72,6 +72,7 @@ export const playTunes = (volume) => (tunes) =>
     if (tunes.length === 0) return;
     open();
     const gain = context.createGain();
+    gain.gain.value = volume;
     gain.connect(output);
     const playing = { gain, tune: 0, note: 0, start: context.currentTime + 0.2 };
     const fill = () => {
@@ -87,13 +88,15 @@ export const playTunes = (volume) => (tunes) =>
         }
         const note = notes[playing.note];
         if (playing.start + note.at > until) return;
-        schedule(gain, volume, note, Math.max(context.currentTime, playing.start + note.at));
+        schedule(gain, 1, note, Math.max(context.currentTime, playing.start + note.at));
         playing.note++;
       }
     };
     fill();
     music = { gain, timer: setInterval(quietly(fill), EVERY * 1000) };
   });
+
+export const setMusicVolume = (volume) => () => music?.gain.gain.setTargetAtTime(volume, context.currentTime, 0.05);
 
 // 画面が隠れている間は、曲も止める
 export const followVisibility = () =>

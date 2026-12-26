@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+  <g fill="none" stroke="#a3262e" stroke-width="2.6"><path d="M4 46V4H46M22 10H10V22H22V15H15.5" transform="matrix(1 0 0 1 0 0)"/><path d="M4 46V4H46M22 10H10V22H22V15H15.5" transform="matrix(-1 0 0 1 100 0)"/><path d="M4 46V4H46M22 10H10V22H22V15H15.5" transform="matrix(1 0 0 -1 0 100)"/><path d="M4 46V4H46M22 10H10V22H22V15H15.5" transform="matrix(-1 0 0 -1 100 100)"/></g>
+</svg>

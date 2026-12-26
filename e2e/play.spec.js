@@ -512,3 +512,55 @@ test("背景を選ぶと変わり、開き直しても残る", async ({ page }) 
   await page.reload();
   await expect(page.locator("#backdrop")).toHaveCSS("background-color", "rgb(23, 64, 107)");
 });
+
+test("駒の柄を選ぶと変わり、開き直しても残る。取り混ぜでは駒ごとに違う", async ({ page }) => {
+  await openWithCats(page);
+  const faces = () =>
+    page.locator(".tile > span").evaluateAll((all) => [...new Set(all.map((one) => getComputedStyle(one).backgroundImage))]);
+  const first = await faces();
+  expect(first).toHaveLength(1);
+  await press(page, "pause", "prefs");
+  await expect(page.locator("#design input")).toHaveCount(6);
+  await choose(page, "駒の柄", "波");
+  const second = await faces();
+  expect(second).toHaveLength(1);
+  expect(second).not.toEqual(first);
+  await choose(page, "駒の柄", "取り混ぜ");
+  expect(await faces()).toHaveLength(5);
+  await page.reload();
+  await page.locator("#open-prefs").click();
+  await expect(page.getByRole("group", { name: "駒の柄" }).getByLabel("取り混ぜ")).toBeChecked();
+});
+
+test("音楽と効果音の音量を変えられ、開き直しても残る", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.gains = [];
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (...rest) {
+      if (this instanceof GainNode) window.gains.push(this);
+      return connect.apply(this, rest);
+    };
+  });
+  await countNotes(page);
+  await page.goto("./");
+  await page.locator("#open-prefs").click();
+  // 最初につながる GainNode が、曲全体の音量
+  const music = () => page.evaluate(() => window.gains[0].gain.value);
+  await expect.poll(music).toBeCloseTo(0.3);
+  await page.getByLabel("音楽の音量").fill("0");
+  await expect.poll(music).toBeCloseTo(0);
+  await page.getByLabel("音楽の音量").fill("10");
+  await expect.poll(music).toBeCloseTo(0.6);
+  await choose(page, "音楽", "切");
+  const before = await notes(page);
+  await page.getByLabel("効果音の音量").fill("9");
+  await expect.poll(() => notes(page)).toBeGreaterThan(before);
+  const after = await notes(page);
+  await page.getByLabel("効果音の音量").fill("0");
+  await page.waitForTimeout(100);
+  expect(await notes(page)).toBe(after);
+  await page.reload();
+  await page.locator("#open-prefs").click();
+  await expect(page.getByLabel("音楽の音量")).toHaveValue("10");
+  await expect(page.getByLabel("効果音の音量")).toHaveValue("0");
+});

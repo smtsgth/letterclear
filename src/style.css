@@ -9,6 +9,8 @@
   --wood-line: #8a5a1d;
   --gold: #dcae4a;
   --lacquer: #1d1210;
+  /* 駒の柄は config/designs.json で上書きする */
+  --tile-face: var(--tile);
   --tile: #f4d99c;
   --tile-edge: #b98238;
   --tile-ink: #24150c;
@@ -139,12 +141,16 @@ dl, dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   height: 100%;
   display: grid;
   place-items: center;
-  padding-top: 8%;
-  background: url("./decor/koma.svg") center / 100% 100%;
+  background: var(--tile-face);
   color: var(--tile-ink);
+  border: 1px solid var(--tile-edge);
+  border-bottom-width: 3px;
+  border-radius: 5px;
   font: calc(var(--tile-size) * 0.48) / 1 var(--letter-font);
 }
-.tile.selected > span, .hand-tile.selected > span { background-image: url("./decor/koma-selected.svg"); color: #fff; }
+.tile.selected > span, .hand-tile.selected > span { background: var(--selected); color: #fff; border: 4px solid var(--selected-edge); }
+/* 取り混ぜでは、駒ごとに違う柄にする */
+.mixed .tile, .mixed .hand-tile { --tile-face: var(--own-face); }
 .tile.vanishing > span { animation: vanish var(--vanish) forwards; }
 #board.shaking .tile.selected > span { animation: shake var(--shake); }
 button {
@@ -166,7 +172,7 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 #board { position: relative; isolation: isolate; }
 #line { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #line polyline { fill: none; stroke: var(--selected-edge); stroke-width: 0.07; stroke-linecap: round; stroke-linejoin: round; opacity: 0.6; }
-.tile.hinted > span, .hand-tile.hinted > span { filter: drop-shadow(0 0 2px var(--hint)) drop-shadow(0 0 3px var(--hint)) drop-shadow(0 0 5px var(--hint)); }
+.tile.hinted > span, .hand-tile.hinted > span { box-shadow: 0 0 0 4px var(--hint), 0 0 12px 4px var(--hint); }
 .target {
   position: absolute;
   left: 0;
@@ -252,12 +258,13 @@ footer { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
   margin: 1px;
   display: grid;
   place-items: center;
-  padding-top: 3px;
-  background: url("./decor/koma.svg") center / 100% 100%;
+  background: var(--tile-face);
   color: var(--tile-ink);
+  border: 1px solid var(--tile-edge);
+  border-radius: 4px;
   font: 18px/1 var(--letter-font);
 }
-.figure i.marked { background-image: url("./decor/koma-selected.svg"); color: #fff; }
+.figure i.marked { background: var(--selected); color: #fff; border: 2px solid var(--selected-edge); }
 .figure i.gap { background: none; border: 2px dashed var(--tile-edge); }
 .panel {
   width: 100%;
@@ -301,7 +308,16 @@ fieldset .swatch {
 }
 .swatch b { width: 100%; padding: 2px 0; background: var(--panel); color: var(--ink); font: 13px/1.4 var(--text-font); text-align: center; }
 fieldset input:checked + .swatch { background: var(--picture) var(--background); border: 4px solid #fff; }
-#background { justify-content: center; }
+#background, #design { justify-content: center; }
+fieldset .face { width: 64px; height: 64px; padding: 0; justify-content: center; background: var(--tile-face); color: var(--tile-ink); border-color: var(--tile-edge); font: 30px/1 var(--letter-font); }
+fieldset input:checked + .face { background: var(--tile-face); color: var(--tile-ink); border: 4px solid #fff; font-weight: 400; }
+fieldset .face:not(.various)::before { content: "あ" / ""; }
+fieldset .face.various { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; align-items: stretch; }
+.various i { background: var(--tile-face); }
+#design label { display: grid; justify-items: center; font-size: 13px; }
+.level { display: grid; grid-template-columns: 1fr auto; text-align: left; font-weight: 700; }
+.level input { grid-column: 1 / -1; width: 100%; height: 44px; margin: 0; accent-color: var(--gold); cursor: pointer; }
+.level input:focus-visible { outline: 3px solid #fff; }
 fieldset input:disabled { cursor: not-allowed; }
 fieldset input:disabled + span { border-style: dashed; opacity: 0.55; }
 fieldset input:focus-visible + span { outline: 3px solid #fff; outline-offset: 2px; }

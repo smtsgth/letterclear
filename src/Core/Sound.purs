@@ -11,7 +11,7 @@ module Core.Sound
 
 import Prelude
 
-import Core.Config.Decode (ConfigError(..), Decoder, Problem(..), array, atLeast, check, child, key, number, object, parseFile, string)
+import Core.Config.Decode (ConfigError(..), Decoder, Problem(..), array, atLeast, check, child, key, number, object, parseFile, string, within)
 import Data.Array as Array
 import Data.Either (Either(..))
 import Data.Foldable (foldl, maximum)
@@ -48,23 +48,30 @@ type Effects =
 -- | repeat は、順に流すときに続けて繰り返す回数。
 type Tune = { id :: String, name :: String, repeat :: Int, score :: Score }
 
+-- | musicVolume と effectVolume は、音量をいちばん上の段(volumeSteps)にしたときの大きさ。
 type Sound =
-  { musicVolume :: Number
+  { volumeSteps :: Int
+  , musicVolume :: Number
+  , musicStep :: Int
   , effectVolume :: Number
+  , effectStep :: Int
   , effects :: Effects
   , tunes :: Array Tune
   }
 
 parseSound :: String -> String -> Either ConfigError Sound
 parseSound file = parseFile file \at json -> do
+  volumeSteps <- key "volumeSteps" (atLeast 1) at json
   musicVolume <- key "musicVolume" volume at json
+  musicStep <- key "musicStep" (within 0 volumeSteps) at json
   effectVolume <- key "effectVolume" volume at json
+  effectStep <- key "effectStep" (within 0 volumeSteps) at json
   instruments <- key "instruments" (\a j -> object a j >>= traverseWithIndex (\id -> instrument id (child a id))) at json
   effects <- key "effects" (effectsOf (scoreOf instruments)) at json
   tunes <- key "tunes" (array (tune (scoreOf instruments))) at json
   let ids = map _.id tunes
   check (Array.length (Array.nub ids) == Array.length ids) (child at "tunes") "同じ id が2回以上あります"
-  pure { musicVolume, effectVolume, effects, tunes }
+  pure { volumeSteps, musicVolume, musicStep, effectVolume, effectStep, effects, tunes }
   where
   volume at json = do
     value <- number at json

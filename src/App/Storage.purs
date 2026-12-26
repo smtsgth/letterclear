@@ -33,7 +33,18 @@ newtype Slot a = Slot String
 
 -- | background がないときは、一覧の先頭の背景。
 -- | music は曲の id か "off"。ないときは、すべての曲を順に流す。
-type Prefs = { settings :: Maybe Settings, sound :: Boolean, seenHowTo :: Array Control, background :: Maybe String, music :: Maybe String }
+-- | design は柄の id か "mixed"。ないときは、一覧の先頭の柄。
+-- | musicStep と soundStep は音量の段。ないときは、設定ファイルの初期値。
+type Prefs =
+  { settings :: Maybe Settings
+  , sound :: Boolean
+  , soundStep :: Maybe Int
+  , music :: Maybe String
+  , musicStep :: Maybe Int
+  , seenHowTo :: Array Control
+  , background :: Maybe String
+  , design :: Maybe String
+  }
 
 type Saved = { settings :: Settings, state :: State }
 

@@ -86,6 +86,11 @@ spec = describe "Core.Config" do
     Array.length backgrounds `shouldSatisfy` (_ >= 10)
     map _.id faint `shouldEqual` []
 
+  it "駒の柄は5種類あり、どの色でも文字が読める" do
+    { designs } <- shipped
+    Array.length designs `shouldEqual` 5
+    Array.filter (\{ color } -> contrast "#24150c" color < 7.0) designs `shouldEqual` []
+
   it "知らない操作の名前を拒む" $
     rejects parseRules _.rules "\"control\": \"trace\"" "\"control\": \"shake\"" "defaults.control" isOutOfRange
 

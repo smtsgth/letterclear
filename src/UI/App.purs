@@ -9,6 +9,7 @@ import App.Storage as Storage
 import Core.Config (Control(..), Settings, allowed, freeLetters, minWordLength, offers)
 import Core.Records (Records)
 import Core.Records as Records
+import Core.Sound (Sound)
 import Data.Array as Array
 import Data.Foldable (for_)
 import Data.Int as Int
@@ -26,9 +27,9 @@ import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Type.Proxy (Proxy(..))
-import UI.Panel (choice, dialog, howTo)
+import UI.Panel (choice, dialog, howTo, level)
 import UI.Play as Play
-import UI.Sound (followVisibility, playMusic)
+import UI.Sound (followVisibility, playEffect, playMusic, setMusicVolume)
 import UI.Text (boardText, controlText, entryText, fill, hintsText, minWordLengthText, refillText, shapeText, summary, timeLimitText)
 
 data Screen
@@ -68,6 +69,11 @@ data Action
   | SetSound Boolean
   | SetBackground String
   | SetMusic (Maybe String)
+  | SetSoundStep Int
+  | TryEffect
+  | SetMusicStep Int
+  | SetDesign String
+  | Ignore
   | FirstTouch
   | ClearRecords
   | FromPlay Play.Output
@@ -78,7 +84,16 @@ component :: forall query output m. MonadAff m => H.Component query Loaded outpu
 component = H.mkComponent
   { initialState: \loaded ->
       { loaded
-      , prefs: { settings: Nothing, sound: true, seenHowTo: [], background: Nothing, music: Nothing }
+      , prefs:
+          { settings: Nothing
+          , sound: true
+          , soundStep: Nothing
+          , music: Nothing
+          , musicStep: Nothing
+          , seenHowTo: []
+          , background: Nothing
+          , design: Nothing
+          }
       , settings: loaded.config.rules.defaults
       , records: Object.empty
       , saved: Nothing
@@ -92,7 +107,7 @@ component = H.mkComponent
 
 render :: forall m. MonadAff m => State -> H.ComponentHTML Action Slots m
 render { loaded, prefs, settings, records, saved, screen, overlay } =
-  HH.div [ HP.id "app", HE.onClick (const FirstTouch), HP.style (maybe "" _.css background) ] [ HH.div [ HP.id "backdrop" ] [], base, maybeOverlay ]
+  HH.div [ HP.id "app", HE.onClick (const FirstTouch), HP.style (joinWith ";" ([ maybe "" _.css background, "--tile-face:var(--design-" <> show design <> ")" ] <> faces)), HP.classes (if mixed then [ H.ClassName "mixed" ] else []) ] [ HH.div [ HP.id "backdrop" ] [], base, maybeOverlay ]
   where
   { rules, text } = loaded.config
   { choices } = rules
@@ -100,6 +115,10 @@ render { loaded, prefs, settings, records, saved, screen, overlay } =
   background = case Array.find (\option -> Just option.id == prefs.background) loaded.backgrounds of
     Just chosen -> Just chosen
     Nothing -> Array.head loaded.backgrounds
+
+  mixed = prefs.design == Just designMixed
+  design = fromMaybe 0 (Array.findIndex (\option -> Just option.id == prefs.design) loaded.designs)
+  faces = Array.mapWithIndex (\index { face } -> "--design-" <> show index <> ":" <> face) loaded.designs
 
   base = case screen of
     Title -> title
@@ -109,8 +128,9 @@ render { loaded, prefs, settings, records, saved, screen, overlay } =
         , text
         , ui: loaded.config.ui
         , start
-        , sounds: loaded.config.sound
-        , sound: prefs.sound
+        , effects: loaded.config.sound.effects
+        , volume: effectVolume loaded.config.sound prefs
+        , designs: Array.length loaded.designs
         , best: Records.best rules chosen records
         }
         FromPlay
@@ -156,6 +176,14 @@ render { loaded, prefs, settings, records, saved, screen, overlay } =
           , current: prefs.sound
           , choose: SetSound
           }
+      , level
+          { name: "sound-volume"
+          , label: text.soundVolume
+          , top: loaded.config.sound.volumeSteps
+          , current: soundStep loaded.config.sound prefs
+          , choose: SetSoundStep
+          , done: TryEffect
+          }
       , choice
           { name: "music"
           , label: text.music
@@ -170,6 +198,18 @@ render { loaded, prefs, settings, records, saved, screen, overlay } =
           , current: prefs.music
           , choose: SetMusic
           }
+      , level
+          { name: "music-volume"
+          , label: text.musicVolume
+          , top: loaded.config.sound.volumeSteps
+          , current: musicStep loaded.config.sound prefs
+          , choose: SetMusicStep
+          , done: Ignore
+          }
+      , HH.fieldset [ HP.id "design" ]
+          ( [ HH.legend_ [ HH.text text.design ] ] <> Array.mapWithIndex (\index { id, name } -> faceOption id name index) loaded.designs
+              <> [ faceOption designMixed text.designMixed 0 ]
+          )
       , HH.fieldset [ HP.id "background" ]
           ([ HH.legend_ [ HH.text text.background ] ] <> map swatch loaded.backgrounds)
       , button "clear-records" (Open AskClear) text.clearRecords
@@ -188,6 +228,19 @@ render { loaded, prefs, settings, records, saved, screen, overlay } =
         , HE.onChange (const (SetBackground id))
         ]
     , HH.span [ HP.class_ (H.ClassName "swatch"), HP.style css ] [ HH.b_ [ HH.text name ] ]
+    ]
+
+  faceOption id name index = HH.label_
+    [ HH.input
+        [ HP.type_ HP.InputRadio
+        , HP.name "design"
+        , HP.checked (if mixed then id == designMixed else id /= designMixed && index == design)
+        , HE.onChange (const (SetDesign id))
+        ]
+    , if id == designMixed then HH.span [ HP.class_ (H.ClassName "face various") ]
+        (Array.mapWithIndex (\at _ -> HH.i [ HP.style ("--tile-face:var(--design-" <> show at <> ")") ] []) (Array.take 4 loaded.designs))
+      else HH.span [ HP.class_ (H.ClassName "face"), HP.style ("--tile-face:var(--design-" <> show index <> ")") ] []
+    , HH.b_ [ HH.text name ]
     ]
 
   closing = HH.footer_ [ button "close" Close text.close ]
@@ -295,6 +348,23 @@ handleAction = case _ of
     H.modify_ _ { silent = false }
     music
 
+  SetSoundStep step -> changePrefs _ { soundStep = Just step }
+
+  -- 新しい音量を耳で確かめられるようにする
+  TryEffect -> do
+    { prefs, loaded: { config: { sound } } } <- H.get
+    let volume = effectVolume sound prefs
+    when (volume > 0.0) (H.liftEffect (playEffect volume sound.effects.made))
+
+  SetMusicStep step -> do
+    changePrefs _ { musicStep = Just step }
+    { prefs, loaded: { config: { sound } } } <- H.get
+    H.liftEffect (setMusicVolume (musicVolume sound prefs))
+
+  Ignore -> pure unit
+
+  SetDesign id -> changePrefs _ { design = Just id }
+
   SetBackground id -> changePrefs _ { background = Just id }
 
   ClearRecords -> do
@@ -320,7 +390,7 @@ handleAction = case _ of
   where
   music = do
     { prefs, loaded: { config: { sound } } } <- H.get
-    H.liftEffect $ playMusic sound case prefs.music of
+    H.liftEffect $ playMusic (musicVolume sound prefs) case prefs.music of
       Nothing -> sound.tunes
       Just id -> Array.filter (\tune -> tune.id == id) sound.tunes
 
@@ -352,6 +422,25 @@ handleAction = case _ of
 -- | 曲の id の代わりに保存する、音楽を流さないという印。
 musicOff :: String
 musicOff = "off"
+
+-- | 柄の id の代わりに保存する、駒ごとに違う柄にするという印。
+designMixed :: String
+designMixed = "mixed"
+
+soundStep :: Sound -> Prefs -> Int
+soundStep sound prefs = clamp 0 sound.volumeSteps (fromMaybe sound.effectStep prefs.soundStep)
+
+musicStep :: Sound -> Prefs -> Int
+musicStep sound prefs = clamp 0 sound.volumeSteps (fromMaybe sound.musicStep prefs.musicStep)
+
+-- | 効果音の大きさ。切なら0。
+effectVolume :: Sound -> Prefs -> Number
+effectVolume sound prefs
+  | prefs.sound = sound.effectVolume * Int.toNumber (soundStep sound prefs) / Int.toNumber sound.volumeSteps
+  | otherwise = 0.0
+
+musicVolume :: Sound -> Prefs -> Number
+musicVolume sound prefs = sound.musicVolume * Int.toNumber (musicStep sound prefs) / Int.toNumber sound.volumeSteps
 
 -- | 端末の時計での今日の日付。
 today :: forall m. MonadEffect m => m String

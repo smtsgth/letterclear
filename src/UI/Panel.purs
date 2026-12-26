@@ -3,12 +3,14 @@ module UI.Panel
   ( choice
   , dialog
   , howTo
+  , level
   ) where
 
 import Prelude
 
 import Core.Config (Control(..), Rules, Settings, Text, freeLetters, minWordLength)
-import Data.Maybe (maybe)
+import Data.Int as Int
+import Data.Maybe (fromMaybe, maybe)
 import Data.Tuple (Tuple(..))
 import Halogen as H
 import Halogen.HTML as HH
@@ -51,6 +53,26 @@ choice { name, label, options, describe, enabled, note, current, choose } =
         , HE.onChange (const (choose value))
         ]
     , HH.span_ [ HH.text (describe value) ]
+    ]
+
+-- | 0 から top までの段で音量を選ぶつまみ。done は、つまみを離したとき。
+level
+  :: forall slots action
+   . { name :: String, label :: String, top :: Int, current :: Int, choose :: Int -> action, done :: action }
+  -> HH.HTML slots action
+level { name, label, top, current, choose, done } =
+  HH.label [ HP.class_ (H.ClassName "level") ]
+    [ HH.span_ [ HH.text label ]
+    , HH.span [ HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (show current) ]
+    , HH.input
+        [ HP.type_ HP.InputRange
+        , HP.id name
+        , HP.min 0.0
+        , HP.max (Int.toNumber top)
+        , HP.value (show current)
+        , HE.onValueInput (choose <<< fromMaybe current <<< Int.fromString)
+        , HE.onChange (const done)
+        ]
     ]
 
 -- | 選んでいる操作の遊び方。

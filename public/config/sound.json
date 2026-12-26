@@ -1,6 +1,9 @@
 {
-  "musicVolume": 0.3,
-  "effectVolume": 0.6,
+  "volumeSteps": 10,
+  "musicVolume": 0.6,
+  "musicStep": 5,
+  "effectVolume": 1,
+  "effectStep": 6,
   "instruments": {
     "koto": {"kind": "string", "gain": 0.8, "params": {"decay": 2.6, "brightness": 0.55, "pluck": 0.12, "drive": 0}},
     "shamisen": {"kind": "string", "gain": 0.42, "params": {"decay": 0.7, "brightness": 0.9, "pluck": 0.07, "drive": 0.8}},

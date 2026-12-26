@@ -35,8 +35,9 @@ npm run simulate -- swap 100 1 bumpy 2 30   # 最初の種、形、大きさ(cho
 | `rules.json` | 盤面の大きさと形、補充の数、単語の長さ、得点の係数、残す記録の数、操作ごとの決まり。`defaults` が初期値、`choices` が選べる値 |
 | `tiles.json` | 駒の文字と出やすさ、小さい文字から大きい文字への対応表、文字を選ぶ一覧の並び |
 | `ui.json` | 動きの時間、駒の大きさ、なぞったときに反応する範囲 |
-| `sound.json` | 楽器の音色、効果音、曲、音量 |
+| `sound.json` | 楽器の音色、効果音、曲、音量。`musicVolume` と `effectVolume` はつまみを最大にしたときの大きさ、`musicStep` と `effectStep` はつまみの初期値 |
 | `backgrounds.json` | 背景の名前、色、絵柄のファイル。先頭が初期値。絵柄は `public/backgrounds/` の SVG |
+| `designs.json` | 駒の柄の名前、地の色、絵柄のファイル。先頭が初期値。絵柄は `public/designs/` の SVG |
 | `text.json` | 画面に出す文言 |
 | `dictionary.json` | 単語の一覧の場所と、その情報 |
 
@@ -44,7 +45,7 @@ npm run simulate -- swap 100 1 bumpy 2 30   # 最初の種、形、大きさ(cho
 
 `modes.place.lettersPerGap` は、補充なしの「置く」で置ける文字の数を、最初の空きマス1つ当たりで決めます。1 なら空きマスと同じ数です。
 
-色と余白は `src/style.css` の先頭に、題名、ボタン、駒、盤面の飾りは `src/decor/` の SVG にあります。
+色と余白は `src/style.css` の先頭に、題名、ボタン、盤面の飾りは `src/decor/` の SVG にあります。
 
 ### 音
 

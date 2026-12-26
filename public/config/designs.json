@@ -1,0 +1,7 @@
+[
+  {"id": "sakura", "name": "桜", "color": "#fbe6df", "image": "designs/sakura.svg"},
+  {"id": "nami", "name": "波", "color": "#e9f3f7", "image": "designs/nami.svg"},
+  {"id": "asanoha", "name": "麻の葉", "color": "#eef0d2", "image": "designs/asanoha.svg"},
+  {"id": "raimon", "name": "雷文", "color": "#f7e0ae", "image": "designs/raimon.svg"},
+  {"id": "kumihimo", "name": "組紐", "color": "#f3e6cf", "image": "designs/kumihimo.svg"}
+]

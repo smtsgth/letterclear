@@ -14,7 +14,7 @@ import Core.Config as Config
 import Core.Game (Game, Hint, Move(..))
 import Core.Game as Game
 import Core.Mode.Swap (swapped)
-import Core.Sound (Effects, Score, Sound)
+import Core.Sound (Effects, Score)
 import Core.State (Event(..), Rejection(..), Setup)
 import Core.State (State) as S
 import Control.Monad.Rec.Class (forever)
@@ -54,7 +54,7 @@ import Web.HTML.Window as Window
 import Web.HTML.HTMLElement as HTMLElement
 import Web.UIEvent.MouseEvent as MouseEvent
 
-type Input = { setup :: Setup, text :: Text, ui :: Ui, start :: Start, sounds :: Sound, sound :: Boolean, best :: Maybe Int }
+type Input = { setup :: Setup, text :: Text, ui :: Ui, start :: Start, effects :: Effects, volume :: Number, designs :: Int, best :: Maybe Int }
 
 data Start = New Int | Resume S.State
 
@@ -97,8 +97,11 @@ type State =
   { setup :: Setup
   , text :: Text
   , ui :: Ui
-  , sounds :: Sound
-  , sound :: Boolean
+  , effects :: Effects
+  -- 効果音の大きさ。0なら鳴らさない
+  , volume :: Number
+  -- 駒の柄の数
+  , designs :: Int
   , best :: Maybe Int
   , newBest :: Boolean
   , game :: Game
@@ -147,12 +150,13 @@ component = H.mkComponent
   }
 
 initialState :: Input -> State
-initialState { setup, text, ui, start, sounds, sound, best } =
+initialState { setup, text, ui, start, effects, volume, designs, best } =
   { setup
   , text
   , ui
-  , sounds
-  , sound
+  , effects
+  , volume
+  , designs
   , best
   , newBest: false
   , game
@@ -358,11 +362,14 @@ render state =
 
   position pos = "--column:" <> show pos.column <> ";--row:" <> show pos.row
 
+  -- 柄を取り混ぜるときに、この駒に使う柄。同じ列に同じ柄が並ばないよう、ひと回りごとにずらす
+  face id = "--own-face:var(--design-" <> show ((id + id / state.designs * 2) `mod` state.designs) <> ")"
+
   tile :: Placed -> Tuple String (H.ComponentHTML Action slots m)
   tile { tile: { id, letter }, pos } = Tuple (show id) $
     HH.div
       [ HP.classes (map H.ClassName ([ "tile" ] <> selected <> vanishing <> hinted))
-      , HP.style (position pos)
+      , HP.style (position pos <> ";" <> face id)
       , HP.attr (HH.AttrName "data-column") (show pos.column)
       , HP.attr (HH.AttrName "data-row") (show pos.row)
       ]
@@ -415,13 +422,13 @@ render state =
   handTile { id, letter } =
     HH.div
       [ HP.classes (map H.ClassName ([ "hand-tile" ] <> (if isHeld then [ "selected" ] else []) <> if (state.hint >>= _.tile) == Just id then [ "hinted" ] else []))
-      , HP.style (fromMaybe "" (follow <$> dragged))
+      , HP.style (face id <> maybe "" follow dragged)
       ]
       [ HH.span_ [ HH.text letter ] ]
     where
     isHeld = (_.id <$> state.held) == Just id
     dragged = if isHeld then state.held >>= _.at else Nothing
-    follow point = "position:fixed;pointer-events:none;z-index:1;left:" <> show point.x <> "px;top:" <> show point.y
+    follow point = ";position:fixed;pointer-events:none;z-index:1;left:" <> show point.x <> "px;top:" <> show point.y
       <> "px;transform:translate(-50%,-50%)"
 
 controlClass :: Control -> String
@@ -445,7 +452,7 @@ handleAction = case _ of
         chime _.start
         progress
 
-  Receive { sound, best } -> H.modify_ _ { sound = sound, best = best }
+  Receive { volume, best } -> H.modify_ _ { volume = volume, best = best }
 
   Tick -> do
     Milliseconds at <- H.liftEffect (unInstant <$> now)
@@ -570,9 +577,9 @@ handleAction = case _ of
   Quit -> finish ByPlayer
   Leave -> H.raise ToTitle
   Restart -> do
-    { setup, text, ui, sounds, sound, best, tickedAt } <- H.get
+    { setup, text, ui, effects, volume, designs, best, tickedAt } <- H.get
     seed <- H.liftEffect (randomInt 0 2147483647)
-    H.put ((initialState { setup, text, ui, start: New seed, sounds, sound, best }) { tickedAt = tickedAt })
+    H.put ((initialState { setup, text, ui, start: New seed, effects, volume, designs, best }) { tickedAt = tickedAt })
     chime _.start
     progress
   where
@@ -691,8 +698,8 @@ progress = H.gets _.game.state >>= H.raise <<< Progress
 
 chime :: forall slots m. MonadAff m => (Effects -> Score) -> H.HalogenM State Action slots Output m Unit
 chime choose = do
-  { sound, sounds } <- H.get
-  when sound (H.liftEffect (playEffect sounds (choose sounds.effects)))
+  { effects, volume } <- H.get
+  when (volume > 0.0) (H.liftEffect (playEffect volume (choose effects)))
 
 wait :: forall slots m. MonadAff m => Int -> H.HalogenM State Action slots Output m Unit
 wait ms = H.liftAff (delay (Milliseconds (Int.toNumber ms)))

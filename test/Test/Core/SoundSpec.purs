@@ -55,7 +55,7 @@ spec = describe "Core.Sound" do
 
   -- 毎分120拍なので、1拍は0.5秒
   tune first second = parseSound "sound.json"
-    ( """{"musicVolume":1,"effectVolume":1,"instruments":{"suzu":{"kind":"struck","gain":1,"params":{"decay":1,"partials":1,"stretch":1,"click":0}}},"effects":{"""
+    ( """{"volumeSteps":10,"musicVolume":1,"musicStep":5,"effectVolume":1,"effectStep":5,"instruments":{"suzu":{"kind":"struck","gain":1,"params":{"decay":1,"partials":1,"stretch":1,"click":0}}},"effects":{"""
         <> effects
         <> """},"tunes":[{"id":"a","name":"a","repeat":1,"tempo":120,"parts":[{"instrument":"suzu","notes":""""
         <> first
