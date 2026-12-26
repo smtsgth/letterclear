@@ -47,6 +47,10 @@ npm run simulate -- swap 100 1 bumpy 2 30   # 最初の種、形、大きさ(cho
 
 色と余白は `src/style.css` の先頭に、題名、ボタン、盤面の飾りは `src/decor/` の SVG にあります。
 
+### 書体
+
+駒の文字は明朝体、それ以外は丸ゴシックの Zen Maru Gothic です。`npm run dev` と `npm run build` は、`public/config/` にある文字だけを取り出した小さなフォントを `src/fonts/` に作ります。公開した後の `dist/config/` だけを書き換えて新しい漢字を足すと、その字は端末の書体で出ます。
+
 ### 音
 
 音のファイルはなく、`sound.json` の譜面と音色から計算で作ります。譜面の書き方は次のとおりです。

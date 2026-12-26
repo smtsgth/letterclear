@@ -7,3 +7,7 @@ letterclear の単語の一覧 public/dict/words.txt は、SudachiDict core 2026
 
 SudachiDict は Apache License 2.0 で配布されている。ライセンスの全文は
 public/dict/LICENSE-2.0.txt、含まれる UniDic と NEologd の表示は public/dict/LEGAL にある。
+
+画面の文字には、Zen Maru Gothic (https://github.com/googlefonts/zen-marugothic) から必要な
+文字だけを取り出したフォントを使う。SIL Open Font License 1.1 で配布されていて、全文は
+public/OFL-1.1.txt にある。取り出す手順は tools/font.mjs にある。

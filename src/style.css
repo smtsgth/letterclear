@@ -1,3 +1,6 @@
+/* npm run font で作る。画面に出る文字だけが入っている */
+@font-face { font-family: "Zen Maru Gothic"; font-weight: 400; font-display: swap; src: url("./fonts/maru-500.woff2") format("woff2"); }
+@font-face { font-family: "Zen Maru Gothic"; font-weight: 700; font-display: swap; src: url("./fonts/maru-700.woff2") format("woff2"); }
 :root {
   /* 背景の色と絵柄は config/backgrounds.json で上書きする */
   color-scheme: dark;
@@ -19,8 +22,9 @@
   --hint: #7df9ff;
   --page-margin: 16px;
   --chrome-height: 312px;
+  /* letter-font は駒の文字、text-font はそれ以外の文字 */
   --letter-font: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
-  --text-font: "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif;
+  --text-font: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif;
 }
 * { box-sizing: border-box; }
 #backdrop { position: fixed; inset: 0; z-index: -1; background: var(--picture) var(--background); }
@@ -60,7 +64,7 @@ h1 {
   display: flex;
   gap: 3px;
   background: url("./decor/cord.svg") repeat-x 0 8px;
-  font: 700 28px/1 var(--letter-font);
+  font: 700 28px/1 var(--text-font);
 }
 h1::before, h1::after { content: ""; position: absolute; top: 8px; left: 0; width: 16px; height: 56px; background: url("./decor/tassel.svg"); }
 h1::after { left: auto; right: 0; }
@@ -87,7 +91,7 @@ dl, dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   background: var(--panel);
   border: solid var(--gold);
   border-width: 1px 0;
-  font: 30px/1 var(--letter-font);
+  font: 700 30px/1 var(--text-font);
 }
 #message { margin: 0; min-height: 24px; text-align: center; }
 #board {

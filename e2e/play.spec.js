@@ -564,3 +564,17 @@ test("音楽と効果音の音量を変えられ、開き直しても残る", as
   await expect(page.getByLabel("音楽の音量")).toHaveValue("10");
   await expect(page.getByLabel("効果音の音量")).toHaveValue("0");
 });
+
+test("駒は明朝体、それ以外は丸ゴシックで出る", async ({ page }) => {
+  await openWithCats(page);
+  const family = (selector) => page.locator(selector).first().evaluate((element) => getComputedStyle(element).fontFamily);
+  expect(await family("#score")).toContain("Zen Maru Gothic");
+  expect(await family("#word")).toContain("Zen Maru Gothic");
+  expect(await family("#pause")).toContain("Zen Maru Gothic");
+  expect(await family(".tile > span")).not.toContain("Zen Maru Gothic");
+  const loaded = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].map((font) => font.status);
+  });
+  expect(loaded).toEqual(["loaded", "loaded"]);
+});
