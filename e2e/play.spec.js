@@ -342,28 +342,57 @@ test("遊び方は、その操作で初めて遊ぶときだけ自動で開く�
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("効果音の入と切を覚える", async ({ page }) => {
-  await page.addInitScript(() => {
+// 鳴らした音の数を window.notes に数える
+const countNotes = (page) =>
+  page.addInitScript(() => {
     window.notes = 0;
-    const start = OscillatorNode.prototype.start;
-    OscillatorNode.prototype.start = function (...rest) {
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...rest) {
       window.notes++;
       return start.apply(this, rest);
     };
   });
+const notes = (page) => page.evaluate(() => window.notes);
+
+test("効果音の入と切を覚える", async ({ page }) => {
+  await page.addInitScript(() => localStorage.getItem("letterclear.prefs") ?? localStorage.setItem("letterclear.prefs", '{"settings":null,"sound":true,"seenHowTo":[],"music":"off"}'));
+  await countNotes(page);
   await openWithCats(page);
+  const before = await notes(page);
+  expect(before).toBeGreaterThan(0);
   await makeCat(page);
   await expect(page.locator("#pause")).toBeEnabled();
-  expect(await page.evaluate(() => window.notes)).toBe(2);
+  const after = await notes(page);
+  expect(after).toBeGreaterThan(before);
   await press(page, "pause", "prefs");
   await choose(page, "効果音", "切");
   await press(page, "close", "restart", "yes");
   await makeCat(page);
   await expect(page.locator("#score")).toHaveText("40点");
-  expect(await page.evaluate(() => window.notes)).toBe(2);
+  expect(await notes(page)).toBe(after);
   await page.reload();
   await page.locator("#open-prefs").click();
   await expect(page.getByRole("group", { name: "効果音" }).getByLabel("切")).toBeChecked();
+});
+
+test("曲は最初に触れたときに始まり、選んだ曲を覚える", async ({ page }) => {
+  await countNotes(page);
+  await page.goto("./");
+  await expect(page.getByRole("heading", { name: "ことばつなぎ" })).toBeVisible();
+  expect(await notes(page)).toBe(0);
+  await page.locator("#open-prefs").click();
+  await expect(page.getByRole("group", { name: "音楽" }).getByLabel("順に流す")).toBeChecked();
+  await expect.poll(() => notes(page)).toBeGreaterThan(0);
+  await choose(page, "音楽", "切");
+  const stopped = await notes(page);
+  // 曲の続きを予約する間隔より長く待つ
+  await page.waitForTimeout(1200);
+  expect(await notes(page)).toBe(stopped);
+  await choose(page, "音楽", "祭りばやし");
+  await expect.poll(() => notes(page)).toBeGreaterThan(stopped);
+  await page.reload();
+  await page.locator("#open-prefs").click();
+  await expect(page.getByRole("group", { name: "音楽" }).getByLabel("祭りばやし")).toBeChecked();
 });
 
 test("保存できない環境や、壊れた保存があっても遊べる", async ({ page }) => {

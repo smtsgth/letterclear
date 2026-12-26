@@ -11,6 +11,7 @@ import Test.Core.LineSpec as LineSpec
 import Test.Core.PathSpec as PathSpec
 import Test.Core.RecordsSpec as RecordsSpec
 import Test.Core.SearchSpec as SearchSpec
+import Test.Core.SoundSpec as SoundSpec
 import Test.Spec.Reporter.Console (consoleReporter)
 import Test.Spec.Runner.Node (runSpecAndExitProcess)
 import Test.UI.GestureSpec as GestureSpec
@@ -18,6 +19,7 @@ import Test.UI.GestureSpec as GestureSpec
 main :: Effect Unit
 main = runSpecAndExitProcess [ consoleReporter ] do
   ConfigSpec.spec
+  SoundSpec.spec
   BoardSpec.spec
   PathSpec.spec
   DictionarySpec.spec

@@ -1,24 +1,21 @@
 -- | 設定ファイルの型と検査。ファイルは読まず、受け取った文字列だけを調べる。
 module Core.Config
   ( Amount(..)
+  , module Decode
   , Background
   , BoardShape
   , BoardSize
   , Choices
   , Config
-  , ConfigError(..)
   , Control(..)
   , DictionaryInfo
   , KeyPage
-  , Location
   , Modes
   , Pos
-  , Problem(..)
   , Rules
   , Score
   , Settings
   , Shape
-  , Sounds
   , Sources
   , Text
   , TileWeight
@@ -27,7 +24,6 @@ module Core.Config
   , allowed
   , boardShape
   , configPaths
-  , describeError
   , freeLetters
   , minWordLength
   , offers
@@ -42,29 +38,25 @@ module Core.Config
 
 import Prelude
 
-import Data.Argonaut.Core (Json, toArray, toBoolean, toNumber, toObject, toString)
+import Core.Config.Decode (ConfigError(..), Decoder, Problem(..), array, atLeast, boolean, check, child, key, nullable, number, object, oneLetter, parseFile, string, strings, within)
+import Core.Config.Decode (ConfigError(..), Location, Problem(..), describeError) as Decode
+import Core.Sound (Sound, parseSound)
+import Data.Argonaut.Core (toNumber, toString)
 import Data.Argonaut.Core as Json
 import Data.Argonaut.Decode (class DecodeJson, JsonDecodeError(..), decodeJson)
 import Data.Argonaut.Encode (class EncodeJson, encodeJson)
-import Data.Argonaut.Parser (jsonParser)
 import Data.Array as Array
 import Data.Either (Either(..), either)
 import Data.Foldable (sum)
-import Data.Int as Int
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Ord (abs)
 import Data.String (Pattern(..), split)
 import Data.String.CodePoints as String
-import Data.Symbol (class IsSymbol, reflectSymbol)
 import Data.Traversable (traverse)
 import Data.TraversableWithIndex (traverseWithIndex)
 import Data.Tuple (Tuple(..))
 import Foreign.Object (Object)
 import Foreign.Object as Object
-import Prim.Row (class Cons, class Lacks) as Row
-import Prim.RowList (class RowToList, Cons, Nil, RowList)
-import Record as Record
-import Type.Proxy (Proxy(..))
 
 data Amount = Limited Int | Unlimited
 
@@ -172,9 +164,6 @@ type Tiles =
   , keyboard :: Array KeyPage
   }
 
--- | 高さ(Hz)の列。順に鳴らす。
-type Sounds = { noteMs :: Int, made :: Array Number, rejected :: Array Number, over :: Array Number }
-
 type Ui =
   { moveMs :: Int
   , vanishMs :: Int
@@ -184,8 +173,6 @@ type Ui =
   , minTilePx :: Int
   , maxTilePx :: Int
   , hitRadius :: Number
-  , volume :: Number
-  , sounds :: Sounds
   }
 
 type Text =
@@ -283,6 +270,9 @@ type Text =
   , clearRecords :: String
   , confirmClear :: String
   , cleared :: String
+  , music :: String
+  , musicOff :: String
+  , musicAll :: String
   , background :: String
   , howToWrite :: String
   , howToEndWrite :: String
@@ -327,6 +317,7 @@ type Config =
   , text :: Text
   , dictionary :: DictionaryInfo
   , backgrounds :: Array Background
+  , sound :: Sound
   }
 
 -- | 設定ファイルごとの値。場所にも、読み込んだ中身にも使う。
@@ -337,24 +328,8 @@ type Sources =
   , text :: String
   , dictionary :: String
   , backgrounds :: String
+  , sound :: String
   }
-
-type Location = { file :: String, field :: String }
-
-data Problem
-  = InvalidJson String
-  | Absent
-  | WrongType String
-  | OutOfRange String
-
-derive instance Eq Problem
-
-data ConfigError = ConfigError Location Problem
-
-derive instance Eq ConfigError
-
-instance Show ConfigError where
-  show = describeError
 
 configPaths :: Sources
 configPaths =
@@ -364,24 +339,17 @@ configPaths =
   , text: "config/text.json"
   , dictionary: "config/dictionary.json"
   , backgrounds: "config/backgrounds.json"
+  , sound: "config/sound.json"
   }
-
-describeError :: ConfigError -> String
-describeError (ConfigError { file, field } problem) =
-  file <> (if field == "" then "" else " の " <> field) <> ": " <> case problem of
-    InvalidJson message -> "JSON として読めません(" <> message <> ")"
-    Absent -> "項目がありません"
-    WrongType expected -> expected <> "を書いてください"
-    OutOfRange rule -> rule
 
 -- | すべてのファイルを調べ、誤りはファイルごとに最初の1件を集めて返す。
 parseConfig :: Sources -> Either (Array ConfigError) Config
 parseConfig sources =
-  case rules, tiles, ui, text, dictionary, backgrounds of
-    Right r, Right t, Right u, Right x, Right d, Right b ->
-      Right { rules: r, tiles: t, ui: u, text: x, dictionary: d, backgrounds: b }
-    _, _, _, _, _, _ ->
-      Left (errors rules <> errors tiles <> errors ui <> errors text <> errors dictionary <> errors backgrounds)
+  case rules, tiles, ui, text, dictionary, backgrounds, sound of
+    Right r, Right t, Right u, Right x, Right d, Right b, Right s ->
+      Right { rules: r, tiles: t, ui: u, text: x, dictionary: d, backgrounds: b, sound: s }
+    _, _, _, _, _, _, _ ->
+      Left (errors rules <> errors tiles <> errors ui <> errors text <> errors dictionary <> errors backgrounds <> errors sound)
   where
   rules = parseRules sources.rules
   tiles = parseTiles sources.tiles
@@ -389,6 +357,7 @@ parseConfig sources =
   text = parseText sources.text
   dictionary = parseDictionaryInfo sources.dictionary
   backgrounds = parseBackgrounds sources.backgrounds
+  sound = parseSound configPaths.sound sources.sound
 
   errors :: forall a. Either ConfigError a -> Array ConfigError
   errors = either Array.singleton (const [])
@@ -542,17 +511,7 @@ parseUi = parseFile configPaths.ui \at json -> do
   maxTilePx <- key "maxTilePx" (atLeast minTilePx) at json
   hitRadius <- key "hitRadius" number at json
   check (hitRadius > 0.0 && hitRadius <= 0.5) (child at "hitRadius") "0より大きく0.5以下にしてください"
-  volume <- key "volume" number at json
-  check (volume >= 0.0 && volume <= 1.0) (child at "volume") "0以上1以下にしてください"
-  sounds <- key "sounds" soundsOf at json
-  pure { moveMs, vanishMs, fallMs, shakeMs, tickMs, minTilePx, maxTilePx, hitRadius, volume, sounds }
-  where
-  soundsOf at json = do
-    noteMs <- key "noteMs" (atLeast 1) at json
-    made <- key "made" (array number) at json
-    rejected <- key "rejected" (array number) at json
-    over <- key "over" (array number) at json
-    pure { noteMs, made, rejected, over }
+  pure { moveMs, vanishMs, fallMs, shakeMs, tickMs, minTilePx, maxTilePx, hitRadius }
 
 parseText :: String -> Either ConfigError Text
 parseText = parseFile configPaths.text strings
@@ -626,104 +585,9 @@ connected cells = not (Array.null cells) && Array.length (spread (Array.take 1 c
       if Array.length next == Array.length reached then reached else spread next
   beside a b = abs (a.column - b.column) + abs (a.row - b.row) == 1
 
--- 以下は、項目の場所を覚えながら読むための小さな部品
-
-type Decoder a = Location -> Json -> Either ConfigError a
-
-parseFile :: forall a. String -> Decoder a -> String -> Either ConfigError a
-parseFile file decoder source = case jsonParser source of
-  Left message -> Left (ConfigError at (InvalidJson message))
-  Right json -> decoder at json
-  where
-  at = { file, field: "" }
-
-child :: Location -> String -> Location
-child at name = at { field = if at.field == "" then name else at.field <> "." <> name }
-
-check :: Boolean -> Location -> String -> Either ConfigError Unit
-check ok at rule = if ok then Right unit else Left (ConfigError at (OutOfRange rule))
-
-expect :: forall a. String -> (Json -> Maybe a) -> Decoder a
-expect expected read at json = maybe (Left (ConfigError at (WrongType expected))) Right (read json)
-
-object :: Decoder (Object Json)
-object = expect "{ } で囲んだ項目" toObject
-
-key :: forall a. String -> Decoder a -> Decoder a
-key name decoder at json = do
-  fields <- object at json
-  case Object.lookup name fields of
-    Nothing -> Left (ConfigError (child at name) Absent)
-    Just value -> decoder (child at name) value
-
-string :: Decoder String
-string = expect "文字列" toString
-
-boolean :: Decoder Boolean
-boolean = expect "true か false " toBoolean
-
-number :: Decoder Number
-number = expect "数" toNumber
-
-int :: Decoder Int
-int = expect "整数" (toNumber >=> Int.fromNumber)
-
-atLeast :: Int -> Decoder Int
-atLeast low at json = do
-  value <- int at json
-  check (value >= low) at (show low <> "以上にしてください")
-  pure value
-
-within :: Int -> Int -> Decoder Int
-within low high at json = do
-  value <- int at json
-  check (value >= low && value <= high) at (show low <> "以上" <> show high <> "以下にしてください")
-  pure value
-
-nullable :: forall a. Decoder a -> Decoder (Maybe a)
-nullable decoder at json
-  | Json.isNull json = Right Nothing
-  | otherwise = Just <$> decoder at json
-
 amount :: Decoder Amount
 amount at json
   | toString json == Just "unlimited" = Right Unlimited
   | otherwise = case toNumber json of
       Nothing -> Left (ConfigError at (WrongType "整数か \"unlimited\" "))
       Just _ -> Limited <$> atLeast 0 at json
-
-array :: forall a. Decoder a -> Decoder (Array a)
-array decoder at json = do
-  items <- expect "[ ] で囲んだ一覧" toArray at json
-  check (not (Array.null items)) at "1つ以上書いてください"
-  traverseWithIndex (\index -> decoder (child at (show (index + 1) <> "番目"))) items
-
-oneLetter :: Decoder String
-oneLetter at json = do
-  value <- string at json
-  check (String.length value == 1) at "1文字にしてください"
-  pure value
-
--- | 文字列だけの項目を、型に書いた名前どおりに読む。
-strings :: forall list row. RowToList row list => Strings list row => Decoder (Record row)
-strings = stringsOf (Proxy :: Proxy list)
-
-class Strings (list :: RowList Type) (row :: Row Type) | list -> row where
-  stringsOf :: Proxy list -> Decoder (Record row)
-
-instance Strings Nil () where
-  stringsOf _ _ _ = Right {}
-
-instance
-  ( IsSymbol name
-  , Strings rest others
-  , Row.Cons name String others row
-  , Row.Lacks name others
-  ) =>
-  Strings (Cons name String rest) row where
-  stringsOf _ at json = do
-    value <- key (reflectSymbol name) string at json
-    others <- stringsOf (Proxy :: Proxy rest) at json
-    pure (Record.insert name value others)
-    where
-    name = Proxy :: Proxy name

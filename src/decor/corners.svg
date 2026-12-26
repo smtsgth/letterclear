@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
+  <g id="a"><path d="M0 0H26C26 5 22 7 18 7 16 7 15 9 15 11 15 13 13 15 11 15 9 15 7 16 7 18 7 22 5 26 0 26Z" fill="#dcae4a" stroke="#7a5514"/><circle cx="6" cy="6" r="2" fill="#7a5514"/></g>
+  <use href="#a" transform="matrix(-1 0 0 1 80 0)"/>
+  <use href="#a" transform="matrix(1 0 0 -1 0 80)"/>
+  <use href="#a" transform="matrix(-1 0 0 -1 80 80)"/>
+</svg>

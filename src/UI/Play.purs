@@ -9,11 +9,12 @@ module UI.Play
 import Prelude
 
 import Core.Board (Placed, Pos, Tile, cells, gaps, placed, tileAt)
-import Core.Config (Amount(..), BoardSize, Control, Sounds, Text, Ui)
+import Core.Config (Amount(..), BoardSize, Control, Text, Ui)
 import Core.Config as Config
 import Core.Game (Game, Hint, Move(..))
 import Core.Game as Game
 import Core.Mode.Swap (swapped)
+import Core.Sound (Effects, Score, Sound)
 import Core.State (Event(..), Rejection(..), Setup)
 import Core.State (State) as S
 import Control.Monad.Rec.Class (forever)
@@ -43,7 +44,7 @@ import UI.Gesture (Gesture)
 import UI.Gesture as Gesture
 import UI.Page (isHidden)
 import UI.Panel (dialog)
-import UI.Sound (playNotes)
+import UI.Sound (playEffect)
 import UI.Text (clockText, fill, rejectionText, summary)
 import Web.DOM.Element (getBoundingClientRect)
 import Web.Event.Event (Event, EventType(..)) as Web
@@ -53,7 +54,7 @@ import Web.HTML.Window as Window
 import Web.HTML.HTMLElement as HTMLElement
 import Web.UIEvent.MouseEvent as MouseEvent
 
-type Input = { setup :: Setup, text :: Text, ui :: Ui, start :: Start, sound :: Boolean, best :: Maybe Int }
+type Input = { setup :: Setup, text :: Text, ui :: Ui, start :: Start, sounds :: Sound, sound :: Boolean, best :: Maybe Int }
 
 data Start = New Int | Resume S.State
 
@@ -96,6 +97,7 @@ type State =
   { setup :: Setup
   , text :: Text
   , ui :: Ui
+  , sounds :: Sound
   , sound :: Boolean
   , best :: Maybe Int
   , newBest :: Boolean
@@ -145,10 +147,11 @@ component = H.mkComponent
   }
 
 initialState :: Input -> State
-initialState { setup, text, ui, start, sound, best } =
+initialState { setup, text, ui, start, sounds, sound, best } =
   { setup
   , text
   , ui
+  , sounds
   , sound
   , best
   , newBest: false
@@ -224,9 +227,9 @@ render state =
         , HP.ref boardRef
         -- 押した指を離した所に一覧が開いても、そのまま文字を選ばないよう、離し終えてから開く
         , HE.handler (Web.EventType "click") PickCell
-        , HP.classes (if isShaking then [ H.ClassName "shaking" ] else [])
+        , HP.classes (map H.ClassName ((if isShaking then [ "shaking" ] else []) <> if isWhole then [ "whole" ] else []))
         ]
-        [ HH.div_ (map (\pos -> HH.div [ HP.class_ (H.ClassName "cell"), HP.style (position pos) ] []) (cells game.board))
+        [ HH.div [ HP.id "cells" ] (map (\pos -> HH.div [ HP.class_ (H.ClassName "cell"), HP.style (position pos) ] []) (cells game.board))
         , HK.div [ HP.id "tiles" ] (map tile (Array.sortWith _.tile.id (placed game.board)))
         , line
         , HH.div_ target
@@ -317,6 +320,7 @@ render state =
     ByPlayer -> text.quitHeading
     TimeUp -> text.timeUpHeading
 
+  isWhole = Array.length (cells game.board) == size.columns * size.rows
   isShaking = case state.phase of
     Shaking _ -> true
     _ -> false
@@ -437,7 +441,9 @@ handleAction = case _ of
       handleAction Tick
     case phase of
       Over end -> finish end
-      _ -> progress
+      _ -> do
+        chime _.start
+        progress
 
   Receive { sound, best } -> H.modify_ _ { sound = sound, best = best }
 
@@ -476,6 +482,7 @@ handleAction = case _ of
               Just letter -> fill text.hintWriteFound [ Tuple "letter" letter ]
               Nothing -> text.hintPlaceFound
         }
+      chime _.hint
       progress
 
   Pause -> do
@@ -563,9 +570,10 @@ handleAction = case _ of
   Quit -> finish ByPlayer
   Leave -> H.raise ToTitle
   Restart -> do
-    { setup, text, ui, sound, best, tickedAt } <- H.get
+    { setup, text, ui, sounds, sound, best, tickedAt } <- H.get
     seed <- H.liftEffect (randomInt 0 2147483647)
-    H.put ((initialState { setup, text, ui, start: New seed, sound, best }) { tickedAt = tickedAt })
+    H.put ((initialState { setup, text, ui, start: New seed, sounds, sound, best }) { tickedAt = tickedAt })
+    chime _.start
     progress
   where
   -- 好きな文字を置くときは、なぞる操作も手持ちも使わない
@@ -642,6 +650,7 @@ play move = do
       H.modify_ _ { hint = Nothing }
       for_ events case _ of
         Moved state -> do
+          chime _.place
           H.modify_ _ { phase = Moving }
           show' state
           wait ui.moveMs
@@ -680,10 +689,10 @@ finish end = do
 progress :: forall slots m. H.HalogenM State Action slots Output m Unit
 progress = H.gets _.game.state >>= H.raise <<< Progress
 
-chime :: forall slots m. MonadAff m => (Sounds -> Array Number) -> H.HalogenM State Action slots Output m Unit
+chime :: forall slots m. MonadAff m => (Effects -> Score) -> H.HalogenM State Action slots Output m Unit
 chime choose = do
-  { sound, ui } <- H.get
-  when sound (H.liftEffect (playNotes ui.volume ui.sounds.noteMs (choose ui.sounds)))
+  { sound, sounds } <- H.get
+  when sound (H.liftEffect (playEffect sounds (choose sounds.effects)))
 
 wait :: forall slots m. MonadAff m => Int -> H.HalogenM State Action slots Output m Unit
 wait ms = H.liftAff (delay (Milliseconds (Int.toNumber ms)))

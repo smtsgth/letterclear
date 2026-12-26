@@ -6,12 +6,5 @@
   "tickMs": 100,
   "minTilePx": 48,
   "maxTilePx": 80,
-  "hitRadius": 0.44,
-  "volume": 0.15,
-  "sounds": {
-    "noteMs": 90,
-    "made": [659, 880],
-    "rejected": [196],
-    "over": [523, 659, 784, 1047]
-  }
+  "hitRadius": 0.44
 }

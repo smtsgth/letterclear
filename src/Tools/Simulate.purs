@@ -52,8 +52,9 @@ main = do
   text <- read configPaths.text
   info <- read configPaths.dictionary
   backgrounds <- read configPaths.backgrounds
+  sound <- read configPaths.sound
   config <- either (throw <<< joinWith "\n" <<< map describeError) pure
-    (parseConfig { rules, tiles, ui, text, dictionary: info, backgrounds })
+    (parseConfig { rules, tiles, ui, text, dictionary: info, backgrounds, sound })
   source <- read config.dictionary.wordList
   dictionary <- either (throw <<< Dictionary.describeError) pure (parse config.tiles source)
   let

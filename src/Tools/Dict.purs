@@ -51,7 +51,8 @@ readConfig = do
   text <- read configPaths.text
   dictionary <- read configPaths.dictionary
   backgrounds <- read configPaths.backgrounds
-  either (throw <<< joinWith "\n" <<< map describeError) pure (parseConfig { rules, tiles, ui, text, dictionary, backgrounds })
+  sound <- read configPaths.sound
+  either (throw <<< joinWith "\n" <<< map describeError) pure (parseConfig { rules, tiles, ui, text, dictionary, backgrounds, sound })
   where
   read path = readTextFile UTF8 ("public/" <> path)
 

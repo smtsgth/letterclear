@@ -40,7 +40,8 @@ load = runExceptT do
   text <- fetch configPaths.text
   info <- fetch configPaths.dictionary
   backgrounds <- fetch configPaths.backgrounds
-  config <- except (lmap (map Config.describeError) (parseConfig { rules, tiles, ui, text, dictionary: info, backgrounds }))
+  sound <- fetch configPaths.sound
+  config <- except (lmap (map Config.describeError) (parseConfig { rules, tiles, ui, text, dictionary: info, backgrounds, sound }))
   let path = config.dictionary.wordList
   source <- fetch path
   dictionary <- except (lmap (\e -> [ path <> " の " <> Dictionary.describeError e ]) (Dictionary.parse config.tiles source))

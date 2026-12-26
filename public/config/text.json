@@ -1,5 +1,5 @@
 {
-  "title": "letterclear",
+  "title": "ことばつなぎ",
   "score": "{points}点",
   "wordCount": "{count}語",
   "refillLeft": "補充 残り{count}個",
@@ -91,6 +91,9 @@
   "hintWriteFound": "光っているマスに「{letter}」を置けます",
   "placesLeft": "あと{count}個",
   "refillNoneForPlace": "「なし」では、好きな文字を選んで置き、単語をつなげていきます",
+  "music": "音楽",
+  "musicOff": "切",
+  "musicAll": "順に流す",
   "background": "背景",
   "close": "閉じる",
   "prefs": "設定",

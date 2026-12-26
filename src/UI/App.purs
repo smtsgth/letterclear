@@ -15,6 +15,7 @@ import Data.Int as Int
 import Data.JSDate as JSDate
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (joinWith)
+import Data.String.CodeUnits (singleton, toCharArray)
 import Data.Tuple (Tuple(..))
 import Effect.Aff.Class (class MonadAff)
 import Effect.Class (class MonadEffect)
@@ -27,6 +28,7 @@ import Halogen.HTML.Properties as HP
 import Type.Proxy (Proxy(..))
 import UI.Panel (choice, dialog, howTo)
 import UI.Play as Play
+import UI.Sound (followVisibility, playMusic)
 import UI.Text (boardText, controlText, entryText, fill, hintsText, minWordLengthText, refillText, shapeText, summary, timeLimitText)
 
 data Screen
@@ -51,6 +53,8 @@ type State =
   , saved :: Maybe Saved
   , screen :: Screen
   , overlay :: Maybe Overlay
+  -- まだ曲を流し始めていない
+  , silent :: Boolean
   }
 
 data Action
@@ -63,6 +67,8 @@ data Action
   | Choose Settings
   | SetSound Boolean
   | SetBackground String
+  | SetMusic (Maybe String)
+  | FirstTouch
   | ClearRecords
   | FromPlay Play.Output
 
@@ -72,12 +78,13 @@ component :: forall query output m. MonadAff m => H.Component query Loaded outpu
 component = H.mkComponent
   { initialState: \loaded ->
       { loaded
-      , prefs: { settings: Nothing, sound: true, seenHowTo: [], background: Nothing }
+      , prefs: { settings: Nothing, sound: true, seenHowTo: [], background: Nothing, music: Nothing }
       , settings: loaded.config.rules.defaults
       , records: Object.empty
       , saved: Nothing
       , screen: Title
       , overlay: Nothing
+      , silent: true
       }
   , render
   , eval: H.mkEval H.defaultEval { handleAction = handleAction, initialize = Just Initialize }
@@ -85,7 +92,7 @@ component = H.mkComponent
 
 render :: forall m. MonadAff m => State -> H.ComponentHTML Action Slots m
 render { loaded, prefs, settings, records, saved, screen, overlay } =
-  HH.div [ HP.id "app", HP.style (maybe "" _.css background) ] [ HH.div [ HP.id "backdrop" ] [], base, maybeOverlay ]
+  HH.div [ HP.id "app", HE.onClick (const FirstTouch), HP.style (maybe "" _.css background) ] [ HH.div [ HP.id "backdrop" ] [], base, maybeOverlay ]
   where
   { rules, text } = loaded.config
   { choices } = rules
@@ -102,6 +109,7 @@ render { loaded, prefs, settings, records, saved, screen, overlay } =
         , text
         , ui: loaded.config.ui
         , start
+        , sounds: loaded.config.sound
         , sound: prefs.sound
         , best: Records.best rules chosen records
         }
@@ -109,7 +117,8 @@ render { loaded, prefs, settings, records, saved, screen, overlay } =
 
   title =
     HH.main_
-      [ HH.h1_ [ HH.text text.title ]
+      [ HH.h1 [ HP.attr (HH.AttrName "aria-label") text.title ]
+          (map (\letter -> HH.span [ HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (singleton letter) ]) (toCharArray text.title))
       , HH.p [ HP.id "summary" ] [ HH.text (summary text rules settings) ]
       , case saved of
           Just game -> button "resume" (Resume game) text.resume
@@ -146,6 +155,20 @@ render { loaded, prefs, settings, records, saved, screen, overlay } =
           , note: ""
           , current: prefs.sound
           , choose: SetSound
+          }
+      , choice
+          { name: "music"
+          , label: text.music
+          , options: [ Just musicOff, Nothing ] <> map (Just <<< _.id) loaded.config.sound.tunes
+          , describe: case _ of
+              Nothing -> text.musicAll
+              Just id
+                | id == musicOff -> text.musicOff
+                | otherwise -> maybe id _.name (Array.find (\tune -> tune.id == id) loaded.config.sound.tunes)
+          , enabled: const true
+          , note: ""
+          , current: prefs.music
+          , choose: SetMusic
           }
       , HH.fieldset [ HP.id "background" ]
           ([ HH.legend_ [ HH.text text.background ] ] <> map swatch loaded.backgrounds)
@@ -220,6 +243,7 @@ render { loaded, prefs, settings, records, saved, screen, overlay } =
 handleAction :: forall output m. MonadAff m => Action -> H.HalogenM State Action Slots output m Unit
 handleAction = case _ of
   Initialize -> do
+    H.liftEffect followVisibility
     rules <- H.gets _.loaded.config.rules
     prefs <- H.liftEffect (Storage.load Storage.prefs)
     records <- H.liftEffect (Storage.load Storage.records)
@@ -259,6 +283,18 @@ handleAction = case _ of
 
   SetSound sound -> changePrefs _ { sound = sound }
 
+  -- ブラウザは、最初に触れられるまで音を出せない
+  FirstTouch -> do
+    waiting <- H.gets _.silent
+    when waiting do
+      H.modify_ _ { silent = false }
+      music
+
+  SetMusic id -> do
+    changePrefs _ { music = id }
+    H.modify_ _ { silent = false }
+    music
+
   SetBackground id -> changePrefs _ { background = Just id }
 
   ClearRecords -> do
@@ -282,6 +318,12 @@ handleAction = case _ of
     Play.OpenPrefs -> handleAction (Open (EditPrefs false))
     Play.ToTitle -> H.modify_ _ { screen = Title }
   where
+  music = do
+    { prefs, loaded: { config: { sound } } } <- H.get
+    H.liftEffect $ playMusic sound case prefs.music of
+      Nothing -> sound.tunes
+      Just id -> Array.filter (\tune -> tune.id == id) sound.tunes
+
   -- 補充なしで配られた駒を置いていた頃の続きは、今のルールでは続けられない
   resumable rules { settings, state } =
     offers rules settings && not (freeLetters settings && not (Array.null state.hand))
@@ -306,6 +348,10 @@ handleAction = case _ of
   whilePlaying run = H.gets _.screen >>= case _ of
     Playing settings _ -> run settings
     Title -> pure unit
+
+-- | 曲の id の代わりに保存する、音楽を流さないという印。
+musicOff :: String
+musicOff = "off"
 
 -- | 端末の時計での今日の日付。
 today :: forall m. MonadEffect m => m String
